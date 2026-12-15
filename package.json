@@ -1,7 +1,7 @@
 {
   "name": "dsh-ntr-claude-bridge",
-  "version": "0.2.1",
-  "description": "Pure CSS bridge for DeepSeek Harness (DSH): styles dsh-ntr Ask/Permission cards with live dsh-claude-style CSS variables, restores NTR's agent mode selector (plan / default / acceptEdits), and hides NTR's duplicate context meter under dsh-claude-style.",
+  "version": "0.3.0",
+  "description": "Lightweight bridge for DeepSeek Harness (DSH): aligns dsh-ntr Ask/Permission cards with live dsh-claude-style CSS variables, restores NTR's agent mode selector (plan / default / acceptEdits), hides NTR's duplicate context meter, and syncs real ACP context usage onto dsh-claude-style displays.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",

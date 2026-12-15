@@ -1,18 +1,21 @@
 /**
  * dsh-ntr-claude-bridge — browser half.
  *
- * Pure CSS style bridge between `dsh-ntr` and `dsh-claude-style`:
- *   1. Aligns `dsh-ntr` Ask / Elicitation and Permission Question cards with
- *      live `dsh-claude-style` & DSH theme CSS variables under
- *      `body[data-dsh-claude-style]`.
- *   2. Restores `dsh-ntr`'s real agent mode selector (`plan` / `default` /
- *      `acceptEdits`, etc.) in `conversation.input.permission` when
- *      `dsh-claude-style` redraws the permission slot, hiding `dsh-claude-style`'s
- *      native DSH access control only for NTR seats and matching NTR's trigger
- *      and menu to `dsh-claude-style`'s footer control and popover aesthetic.
- *   3. Hides `dsh-ntr`'s standalone context meter (`.ntr-acp-meter`) below the
- *      composer when `dsh-claude-style` is active so no duplicate context row
- *      appears under the footer.
+ * Lightweight bridge between `dsh-ntr` and `dsh-claude-style` (no edits to
+ * either plugin's source):
+ *   1. Pure CSS alignment of `dsh-ntr` Ask / Elicitation and Permission
+ *      Question cards with live `dsh-claude-style` & DSH theme CSS variables
+ *      under `body[data-dsh-claude-style]`.
+ *   2. Pure CSS restoration of `dsh-ntr`'s real agent mode selector (`plan` /
+ *      `default` / `acceptEdits`, etc.) in `conversation.input.permission`,
+ *      suppressing `dsh-claude-style`'s native DSH access control only for NTR
+ *      seats and styling NTR's trigger & menu to match Claude Style.
+ *   3. Hides `dsh-ntr`'s duplicate `.ntr-acp-meter` row under Claude Style and
+ *      mirrors its real ACP `usage_update` occupancy (`percent` and
+ *      `used / size`) onto `dsh-claude-style`'s frontend context displays
+ *      (footer pie/ring, hover dialog header, and session panel context header
+ *      & remaining space), leaving the 7 category breakdown rows untouched and
+ *      cleanly restoring non-NTR conversations and teardown state.
  *
  * Loaded by DSH's browser module loader via `window.__ModuleLoader__.load`.
  */
@@ -24,6 +27,9 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
 
     const STYLE_ID = 'dsh-ntr-claude-bridge-style'
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 5.5
+    const PIE_MASK_REST = 'dsh-claude-pie-grey'
+    const PIE_MASK_FILL = 'dsh-claude-pie-color'
 
     const BRIDGE_CSS = `
 /* ==========================================================================
@@ -419,12 +425,545 @@ body[data-dsh-claude-style] .ntr-nselect-footer {
    3. Hide dsh-ntr's standalone context meter under Claude Style
    dsh-claude-style already renders its own context meter ring in the composer
    footer; hiding dsh-ntr's extra .ntr-acp-meter in conversation.composer.dock
-   prevents a duplicate context occupancy row below the composer.
+   prevents a duplicate context occupancy row below the composer while keeping
+   its DOM available as the live data source for accurate frontend display.
    ========================================================================== */
 body[data-dsh-claude-style] .ntr-acp-meter {
   display: none !important;
 }
 `
+
+    /* ------------------------------------------- Context reading & format ---- */
+
+    function parseCompactTokens(text) {
+      if (typeof text !== 'string') return null
+      const match = /^\s*(\d+(?:\.\d+)?)\s*([kmb])?\s*$/i.exec(text)
+      if (match === null) return null
+      const num = Number(match[1])
+      if (!Number.isFinite(num) || num < 0) return null
+      const unit = (match[2] || '').toLowerCase()
+      const mult = unit === 'k' ? 1e3 : unit === 'm' ? 1e6 : unit === 'b' ? 1e9 : 1
+      return num * mult
+    }
+
+    /** Matches dsh-claude-style's `M2(used, window)` percentage formatter. */
+    function formatPanelPercent(pct) {
+      if (!Number.isFinite(pct) || pct <= 0) return '0'
+      const clamped = Math.max(0, Math.min(100, pct))
+      if (clamped >= 99.95) return '100'
+      if (clamped >= 10 && Math.round(clamped) < 100) return String(Math.round(clamped))
+      return String(Math.round(clamped * 10) / 10)
+    }
+
+    /** Matches dsh-claude-style's lowercase-k / uppercase-M compact token format. */
+    function normalizePanelUnit(tokenText) {
+      return tokenText.replace(/\s+/g, '').replace(/K$/u, 'k')
+    }
+
+    const COMPACT_BASES = [1e3, 1e6, 1e9, 1e12]
+    const COMPACT_UNITS = ['k', 'M', 'B', 'T']
+
+    /** Matches dsh-claude-style's `ut()` compact token formatter. */
+    function formatPanelTokens(value) {
+      const n = Math.max(0, Number(value) || 0)
+      const rounded = Math.round(n)
+      if (rounded < 1e3) return String(rounded)
+      let unit = 0
+      while (unit + 1 < COMPACT_BASES.length && n >= COMPACT_BASES[unit + 1]) {
+        unit += 1
+      }
+      let tenths = Math.round((n / COMPACT_BASES[unit]) * 10)
+      if (tenths >= 1e4 && unit + 1 < COMPACT_BASES.length) {
+        unit += 1
+        tenths = Math.round((n / COMPACT_BASES[unit]) * 10)
+      }
+      return String(tenths / 10) + COMPACT_UNITS[unit]
+    }
+
+    function parseNtrMeter(trigger) {
+      if (!trigger) return null
+      const ariaLabel = trigger.getAttribute('aria-label') || trigger.getAttribute('title') || ''
+      const span = trigger.querySelector('span')
+      const pctMatch = /(\d+(?:\.\d+)?)\s*%/.exec((span && span.textContent) || ariaLabel)
+      if (pctMatch === null) return null
+      const percent = Math.max(0, Math.min(100, Math.round(Number(pctMatch[1]))))
+      if (!Number.isFinite(percent)) return null
+
+      const figMatch = /(\d+(?:\.\d+)?\s*[KMB]?)\s*\/\s*(\d+(?:\.\d+)?\s*[KMB]?)/i.exec(ariaLabel)
+      const rawUsed = figMatch ? figMatch[1].trim() : null
+      const rawSize = figMatch ? figMatch[2].trim() : null
+      const used = rawUsed !== null ? parseCompactTokens(rawUsed) : null
+      const size = rawSize !== null ? parseCompactTokens(rawSize) : null
+
+      const exactPct = used !== null && size !== null && size > 0
+        ? Math.max(0, Math.min(100, (used / size) * 100))
+        : percent
+      const panelPercent = formatPanelPercent(exactPct)
+      const panelPercentNum = Number(panelPercent)
+      const freeShare = `${Math.max(0, 100 - (Number.isFinite(panelPercentNum) ? panelPercentNum : exactPct)).toFixed(1)}%`
+      const freeTokens = used !== null && size !== null
+        ? formatPanelTokens(Math.max(0, size - used))
+        : null
+
+      return {
+        percent,
+        exactPct,
+        panelPercent,
+        used,
+        size,
+        panelFigures: rawUsed !== null && rawSize !== null
+          ? `${normalizePanelUnit(rawUsed)} / ${normalizePanelUnit(rawSize)}`
+          : null,
+        dialogFigures: rawUsed !== null && rawSize !== null
+          ? `${rawUsed} / ${rawSize}`
+          : null,
+        freeTokens,
+        freeShare,
+        ariaLabel: ariaLabel || `${percent}%`,
+      }
+    }
+
+    /* ----------------------------------------------- Pie & Ring graphics ---- */
+
+    function round2(n) {
+      return Math.round(n * 100) / 100
+    }
+
+    function ringDashArray(percent) {
+      const total = round2(RING_CIRCUMFERENCE)
+      const filled = percent === null ? 0 : round2((RING_CIRCUMFERENCE * percent) / 100)
+      return `${filled} ${total}`
+    }
+
+    function pieCirclePath(cx, cy, r) {
+      const x = round2(cx)
+      const y1 = round2(cy - r)
+      const y2 = round2(cy + r)
+      return `M ${x} ${y1} A ${r} ${r} 0 1 1 ${x} ${y2} A ${r} ${r} 0 1 1 ${x} ${y1} Z`
+    }
+
+    function pieSectorPath(cx, cy, r, startDeg, endDeg) {
+      const x0 = round2(cx)
+      const y0 = round2(cy)
+      const a0 = (startDeg / 360) * Math.PI * 2
+      const a1 = (endDeg / 360) * Math.PI * 2
+      const x1 = round2(cx + r * Math.sin(a0))
+      const y1 = round2(cy - r * Math.cos(a0))
+      const x2 = round2(cx + r * Math.sin(a1))
+      const y2 = round2(cy - r * Math.cos(a1))
+      const largeArc = endDeg - startDeg > 180 ? 1 : 0
+      return `M ${x0} ${y0} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`
+    }
+
+    function pieMask(id, pathD, gap) {
+      return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect x="0" y="0" width="16" height="16" fill="#ffffff"/><path d="${pathD}" fill="none" stroke="#000000" stroke-width="${round2(gap * 2)}" stroke-linejoin="round"/></mask>`
+    }
+
+    /** Generates the exact pie SVG data URL geometry used by dsh-claude-style. */
+    function buildPieImage(percent, tone, rest) {
+      const wrap = (inner) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${inner}</svg>`)}")`
+      if (percent >= 100) return wrap(`<path d="${pieCirclePath(8, 8, 8)}" fill="${tone}"/>`)
+      if (percent <= 0) return wrap(`<path d="${pieCirclePath(8, 8, 8)}" fill="${rest}"/>`)
+      const angle = (percent / 100) * 360
+      const inset = 1.3 * Math.min(1, Math.abs(percent - 50) / 35)
+      const fillR = percent <= 50 ? 8 : 8 - inset
+      const restR = percent <= 50 ? 8 - inset : 8
+      const fillPath = pieSectorPath(8, 8, fillR, 0, angle)
+      const restPath = pieSectorPath(8, 8, restR, angle, 360)
+      const restGap = (1.2 * (100 - percent)) / 100
+      const fillGap = 1.2 - restGap
+      const masks = pieMask(PIE_MASK_REST, fillPath, restGap) + pieMask(PIE_MASK_FILL, restPath, fillGap)
+      const restLayer = `<path d="${restPath}" fill="${rest}" mask="url(#${PIE_MASK_REST})"/>`
+      const fillLayer = `<path d="${fillPath}" fill="${tone}" mask="url(#${PIE_MASK_FILL})"/>`
+      return wrap(masks + (percent <= 50 ? restLayer + fillLayer : fillLayer + restLayer))
+    }
+
+    function readStyleVar(el, prop) {
+      if (!el) return ''
+      const inlineVal = el.style && typeof el.style.getPropertyValue === 'function'
+        ? el.style.getPropertyValue(prop).trim()
+        : ''
+      if (inlineVal) return inlineVal
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        try {
+          return window.getComputedStyle(el).getPropertyValue(prop).trim()
+        } catch {
+          return ''
+        }
+      }
+      return ''
+    }
+
+    /* ---------------------------------------- Reversible DOM patch store ---- */
+
+    function createPatchTracker() {
+      /** @type {Map<object, Map<string, { orig: any, applied: any, get: () => any, set: (v: any) => void }>>} */
+      const records = new Map()
+
+      function applyPatch(el, key, nextVal, get, set) {
+        if (!el) return
+        let propMap = records.get(el)
+        if (!propMap) {
+          propMap = new Map()
+          records.set(el, propMap)
+        }
+        const cur = get()
+        let rec = propMap.get(key)
+        if (rec && cur === nextVal && rec.applied === nextVal) return
+        if (!rec || cur !== rec.applied) {
+          rec = { orig: cur, applied: nextVal, get, set }
+          propMap.set(key, rec)
+        } else {
+          rec.applied = nextVal
+          rec.get = get
+          rec.set = set
+        }
+        if (cur !== nextVal) set(nextVal)
+      }
+
+      function restoreElement(el) {
+        const propMap = records.get(el)
+        if (!propMap) return
+        for (const rec of propMap.values()) {
+          if (el.isConnected !== false && rec.get() === rec.applied) {
+            rec.set(rec.orig)
+          }
+        }
+        records.delete(el)
+      }
+
+      function restoreUnvisited(visited) {
+        for (const el of Array.from(records.keys())) {
+          if (!visited.has(el) || el.isConnected === false) {
+            restoreElement(el)
+          }
+        }
+      }
+
+      function restoreAll() {
+        for (const el of Array.from(records.keys())) {
+          restoreElement(el)
+        }
+      }
+
+      function getOriginal(el, key) {
+        const propMap = records.get(el)
+        if (!propMap) return undefined
+        const rec = propMap.get(key)
+        return rec ? rec.orig : undefined
+      }
+
+      function size() {
+        return records.size
+      }
+
+      return { applyPatch, restoreElement, restoreUnvisited, restoreAll, getOriginal, size }
+    }
+
+    /* ----------------------------------------- Frontend display syncer ------ */
+
+    function replacePercentageInText(text, pctText) {
+      if (typeof text !== 'string' || !/%/.test(text)) return null
+      return text.replace(/\d+(?:[.,]\d+)?\s*%/, `${pctText}%`)
+    }
+
+    function findNtrTriggerForCard(card) {
+      if (!card) return null
+      const dock = card.nextElementSibling
+      if (dock && typeof dock.querySelector === 'function') {
+        const direct = dock.querySelector('.ntr-acp-meter .ntr-acp-meter-trigger')
+        if (direct) return direct
+      }
+      const parent = card.parentElement
+      if (parent && typeof parent.querySelector === 'function') {
+        const sibling = parent.querySelector('.ntr-acp-meter .ntr-acp-meter-trigger')
+        if (sibling) return sibling
+      }
+      return null
+    }
+
+    function createContextSyncer(doc) {
+      const tracker = createPatchTracker()
+      const ntrMeters = doc && typeof doc.getElementsByClassName === 'function'
+        ? doc.getElementsByClassName('ntr-acp-meter')
+        : null
+      let rafId = null
+      let observer = null
+      let isApplying = false
+      let disposed = false
+
+      function patchText(el, nextText, visited) {
+        if (!el || nextText === null || nextText === undefined) return
+        visited.add(el)
+        tracker.applyPatch(
+          el,
+          'textContent',
+          nextText,
+          () => el.textContent,
+          (v) => { el.textContent = v },
+        )
+      }
+
+      function patchAttr(el, attr, nextVal, visited) {
+        if (!el) return
+        visited.add(el)
+        tracker.applyPatch(
+          el,
+          `attr:${attr}`,
+          nextVal,
+          () => el.getAttribute(attr),
+          (v) => {
+            if (v === null || v === undefined) el.removeAttribute(attr)
+            else el.setAttribute(attr, v)
+          },
+        )
+      }
+
+      function patchStyleProp(el, prop, nextVal, visited) {
+        if (!el || !el.style) return
+        visited.add(el)
+        tracker.applyPatch(
+          el,
+          `style:${prop}`,
+          nextVal,
+          () => el.style[prop] || '',
+          (v) => { el.style[prop] = v || '' },
+        )
+      }
+
+      function syncMeterContainer(container, reading, visited) {
+        const button = container.querySelector('button')
+        if (!button) return
+
+        const valueEl = button.querySelector('.dsh-claude-meter-ring-value') || button.querySelector('span')
+        if (valueEl) patchText(valueEl, `${reading.percent}%`, visited)
+
+        patchAttr(button, 'aria-label', reading.ariaLabel, visited)
+
+        const fillCircle = button.querySelector('circle.dsh-claude-meter-ring-fill')
+          || button.querySelector('circle[stroke-dasharray]')
+        if (fillCircle) {
+          patchAttr(fillCircle, 'stroke-dasharray', ringDashArray(reading.percent), visited)
+          patchAttr(fillCircle, 'data-empty', reading.percent <= 0 ? '' : null, visited)
+        }
+
+        if (container.hasAttribute('data-dsh-claude-meter-pie')) {
+          const isDark = Boolean(doc.body && doc.body.hasAttribute('data-ds-dark-theme'))
+          const tone = readStyleVar(container, '--dsh-claude-context-graphic')
+            || (isDark ? 'rgb(91, 185, 140)' : 'rgb(34, 139, 94)')
+          const rest = readStyleVar(button, '--dsh-claude-pie-rest')
+            || (isDark ? 'rgba(250, 249, 245, 0.18)' : 'rgba(20, 20, 19, 0.14)')
+          patchStyleProp(button, 'backgroundImage', buildPieImage(reading.percent, tone, rest), visited)
+        }
+      }
+
+      function syncSessionPanelContext(reading, visited) {
+        const cards = doc.querySelectorAll('.dsh-claude-panel-context')
+        for (const card of cards) {
+          const pctEl = card.querySelector('.dsh-claude-panel-percent')
+          if (pctEl) {
+            const nextPct = replacePercentageInText(pctEl.textContent || '', reading.panelPercent)
+            if (nextPct !== null) patchText(pctEl, nextPct, visited)
+          }
+          const figEl = card.querySelector('.dsh-claude-panel-figures')
+          if (figEl && reading.panelFigures !== null) {
+            patchText(figEl, reading.panelFigures, visited)
+          }
+          const barEl = card.querySelector('.dsh-claude-panel-bar')
+          if (barEl) {
+            const curLabel = barEl.getAttribute('aria-label')
+            const nextLabel = curLabel ? replacePercentageInText(curLabel, reading.panelPercent) : null
+            if (nextLabel !== null) patchAttr(barEl, 'aria-label', nextLabel, visited)
+            const singleUsedSeg = barEl.querySelector('.dsh-claude-panel-segment.is-used')
+            if (singleUsedSeg) {
+              patchStyleProp(singleUsedSeg, 'width', `${Math.min(100, reading.exactPct)}%`, visited)
+            }
+          }
+          const freeRow = card.querySelector('.dsh-claude-panel-legend-row.is-free')
+          if (freeRow) {
+            const dds = freeRow.querySelectorAll('dd')
+            if (dds.length >= 1 && reading.freeTokens !== null) {
+              patchText(dds[0], reading.freeTokens, visited)
+            }
+            const shareEl = freeRow.querySelector('.dsh-claude-panel-share') || (dds.length >= 2 ? dds[1] : null)
+            if (shareEl) {
+              patchText(shareEl, reading.freeShare, visited)
+            }
+          }
+        }
+
+        // Collapsed session panel mini context summary
+        const minis = doc.querySelectorAll('.dsh-claude-panel-context-mini')
+        for (const mini of minis) {
+          const labelSpan = mini.previousElementSibling
+          if (labelSpan && /%/.test(labelSpan.textContent || '')) {
+            patchText(labelSpan, `${reading.panelPercent}%`, visited)
+          }
+          const barFill = mini.firstElementChild
+          if (barFill) {
+            patchStyleProp(barFill, 'width', `${Math.min(100, reading.exactPct)}%`, visited)
+          }
+        }
+      }
+
+      function syncContextHoverDialog(reading, visited) {
+        const panels = doc.querySelectorAll('[data-dsh-claude-context-panel]')
+        for (const panel of panels) {
+          const dl = panel.querySelector(':scope > dl')
+          const children = panel.children || []
+          for (let i = 0; i < children.length; i += 1) {
+            const child = children[i]
+            if (child === dl) break
+            if (child.hasAttribute && child.hasAttribute('data-dsh-claude-context-stats')) break
+            const leaves = child.querySelectorAll ? child.querySelectorAll('*') : []
+            const candidates = leaves.length > 0 ? leaves : [child]
+            for (const node of candidates) {
+              if (node.children && node.children.length > 0) continue
+              const curText = node.textContent || ''
+              const text = curText.trim()
+              if (!text) continue
+              const origText = tracker.getOriginal(node, 'textContent')
+              const hintText = typeof origText === 'string' ? origText.trim() : text
+              if (/^\d+(?:[.,]\d+)?\s*%$/.test(text)) {
+                const useDecimal = /[.,]/.test(hintText)
+                patchText(node, `${useDecimal ? reading.panelPercent : reading.percent}%`, visited)
+              } else if (/%/.test(text)) {
+                const useDecimal = /\d+[.,]\d+\s*%/.test(hintText)
+                const nextText = replacePercentageInText(curText, useDecimal ? reading.panelPercent : String(reading.percent))
+                if (nextText !== null) patchText(node, nextText, visited)
+              } else if (reading.dialogFigures !== null && /^\d+(?:[.,]\d+)?\s*[KMB]?\s*\/\s*\d+(?:[.,]\d+)?\s*[KMB]?$/i.test(text)) {
+                const preferLowerK = /\dk\b/.test(hintText)
+                patchText(node, preferLowerK ? reading.panelFigures : reading.dialogFigures, visited)
+              }
+            }
+          }
+        }
+      }
+
+      function sync() {
+        if (disposed || isApplying) return
+        if (!doc || !doc.body || !doc.body.hasAttribute('data-dsh-claude-style')) {
+          if (tracker.size() > 0) {
+            isApplying = true
+            try { tracker.restoreAll() } finally { isApplying = false }
+          }
+          return
+        }
+
+        const visited = new Set()
+        isApplying = true
+        try {
+          const isGlobalNtr = Boolean(doc.documentElement && doc.documentElement.hasAttribute('data-ntr-acp'))
+          const anyNtrTrigger = doc.querySelector('.ntr-acp-meter .ntr-acp-meter-trigger')
+          const globalReading = isGlobalNtr ? parseNtrMeter(anyNtrTrigger) : null
+
+          // 1. Per-card footer meter rings (safe in split views with mixed NTR / native cards)
+          const rings = doc.querySelectorAll('[data-dsh-claude-meter-ring]')
+          for (const ring of rings) {
+            const card = typeof ring.closest === 'function' ? ring.closest('[data-composer-card]') : null
+            const localTrigger = findNtrTriggerForCard(card)
+            const reading = parseNtrMeter(localTrigger) || (card === null ? globalReading : null)
+            if (reading !== null) syncMeterContainer(ring, reading, visited)
+          }
+
+          // Fallback when dsh-claude-style styles [data-dsh-claude-context-meter] directly (no separate ring)
+          const meters = doc.querySelectorAll('[data-dsh-claude-context-meter]:not([data-dsh-claude-meter-hidden])')
+          for (const meter of meters) {
+            if (
+              (meter.classList && typeof meter.classList.contains === 'function' && meter.classList.contains('ntr-acp-meter'))
+              || (typeof meter.querySelector === 'function' && meter.querySelector('.ntr-acp-meter'))
+            ) {
+              continue
+            }
+            const parent = meter.parentElement
+            const localTrigger = parent && typeof parent.querySelector === 'function'
+              ? parent.querySelector('.ntr-acp-meter .ntr-acp-meter-trigger')
+              : null
+            const reading = parseNtrMeter(localTrigger) || globalReading
+            if (reading !== null) syncMeterContainer(meter, reading, visited)
+          }
+
+          // 2. Active conversation surfaces: session panel card, collapsed mini bar & hover dialog header
+          if (globalReading !== null) {
+            syncSessionPanelContext(globalReading, visited)
+            syncContextHoverDialog(globalReading, visited)
+          }
+
+          tracker.restoreUnvisited(visited)
+        } finally {
+          isApplying = false
+        }
+      }
+
+      function schedule() {
+        if (disposed || isApplying || rafId !== null) return
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = null
+            sync()
+          })
+        } else {
+          rafId = setTimeout(() => {
+            rafId = null
+            sync()
+          }, 0)
+        }
+      }
+
+      function start() {
+        sync()
+        if (typeof MutationObserver === 'function' && doc && doc.documentElement) {
+          observer = new MutationObserver(() => {
+            if (isApplying || disposed) return
+            const active = tracker.size() > 0 || Boolean(
+              doc.body && doc.body.hasAttribute('data-dsh-claude-style') && (
+                (doc.documentElement && doc.documentElement.hasAttribute('data-ntr-acp'))
+                || (ntrMeters && ntrMeters.length > 0)
+              ),
+            )
+            if (active) schedule()
+          })
+          observer.observe(doc.documentElement, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: [
+              'data-ntr-acp',
+              'data-dsh-claude-style',
+              'data-ds-dark-theme',
+              'data-dsh-claude-meter-pie',
+              'data-dsh-claude-meter-hidden',
+              'data-dsh-claude-context-panel',
+              'data-dsh-claude-ramp',
+              'data-dsh-claude-ramp-span',
+              'aria-label',
+              'stroke-dasharray',
+            ],
+          })
+        }
+      }
+
+      function stop() {
+        disposed = true
+        if (rafId !== null) {
+          if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(rafId)
+          } else {
+            clearTimeout(rafId)
+          }
+          rafId = null
+        }
+        if (observer !== null) {
+          observer.disconnect()
+          observer = null
+        }
+        isApplying = true
+        try { tracker.restoreAll() } finally { isApplying = false }
+      }
+
+      return { start, sync, stop }
+    }
 
     function mountStyle() {
       if (typeof document === 'undefined' || !document.head) return null
@@ -442,21 +981,35 @@ body[data-dsh-claude-style] .ntr-acp-meter {
     const inject = []
 
     function apply(ctx) {
+      const mount = () => {
+        const el = mountStyle()
+        const syncer = typeof document !== 'undefined' && document.documentElement
+          ? createContextSyncer(document)
+          : null
+        syncer?.start()
+        return () => {
+          syncer?.stop()
+          el?.remove()
+        }
+      }
       if (ctx && typeof ctx.effect === 'function') {
-        ctx.effect(() => {
-          const el = mountStyle()
-          return () => {
-            el?.remove()
-          }
-        }, 'dsh-ntr-claude-bridge: style')
+        ctx.effect(mount, 'dsh-ntr-claude-bridge: bridge')
       } else {
-        mountStyle()
+        mount()
       }
     }
 
     exports.name = name
     exports.inject = inject
     exports.apply = apply
+    exports._internals = {
+      parseCompactTokens,
+      formatPanelPercent,
+      formatPanelTokens,
+      parseNtrMeter,
+      buildPieImage,
+      createContextSyncer,
+    }
     return module.exports
   },
 })
