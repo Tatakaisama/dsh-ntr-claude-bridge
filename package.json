@@ -1,0 +1,47 @@
+{
+  "name": "dsh-ntr-claude-bridge",
+  "version": "0.1.0",
+  "description": "Style bridge for DeepSeek Harness (DSH): aligns dsh-ntr Ask/Permission cards and mode menu with dsh-claude-style CSS variables without modifying either plugin.",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "dsh-ntr",
+    "dsh-claude-style"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tatakaisama/dsh-ntr-claude-bridge.git"
+  },
+  "homepage": "https://github.com/Tatakaisama/dsh-ntr-claude-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/Tatakaisama/dsh-ntr-claude-bridge/issues"
+  },
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.2-rc.3"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ]
+}
