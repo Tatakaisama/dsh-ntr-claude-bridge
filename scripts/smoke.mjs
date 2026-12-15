@@ -147,6 +147,12 @@ assert.match(css, /html\[data-ntr-acp\] body\[data-dsh-claude-style\] \[data-dsh
 assert.match(css, /body\[data-dsh-claude-style\]\[data-ds-dark-theme\] \.ntr-nselect-menu/)
 assert.match(css, /body\[data-dsh-claude-style\]\[data-dsh-claude-palette="host"\] \.ntr-nselect-menu/)
 
+// Feature C: Hide dsh-ntr's duplicate context meter under Claude Style
+assert.match(
+  css,
+  /body\[data-dsh-claude-style\] \.ntr-acp-meter\s*\{\s*display:\s*none\s*!important;/,
+)
+
 // Idempotent mount check (calling apply again must not duplicate <style>)
 clientExports.apply(ctx)
 assert.equal(head.children.length, 1, 're-applying must reuse the existing <style> element')

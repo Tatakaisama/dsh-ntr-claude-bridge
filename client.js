@@ -10,6 +10,9 @@
  *      `dsh-claude-style` redraws the permission slot, hiding `dsh-claude-style`'s
  *      native DSH access control only for NTR seats and matching NTR's trigger
  *      and menu to `dsh-claude-style`'s footer control and popover aesthetic.
+ *   3. Hides `dsh-ntr`'s standalone context meter (`.ntr-acp-meter`) below the
+ *      composer when `dsh-claude-style` is active so no duplicate context row
+ *      appears under the footer.
  *
  * Loaded by DSH's browser module loader via `window.__ModuleLoader__.load`.
  */
@@ -410,6 +413,16 @@ body[data-dsh-claude-style] .ntr-nselect-check {
 
 body[data-dsh-claude-style] .ntr-nselect-footer {
   border-top-color: var(--dsh-claude-divider, var(--dsw-alias-border-l1, #e5e7eb));
+}
+
+/* ==========================================================================
+   3. Hide dsh-ntr's standalone context meter under Claude Style
+   dsh-claude-style already renders its own context meter ring in the composer
+   footer; hiding dsh-ntr's extra .ntr-acp-meter in conversation.composer.dock
+   prevents a duplicate context occupancy row below the composer.
+   ========================================================================== */
+body[data-dsh-claude-style] .ntr-acp-meter {
+  display: none !important;
 }
 `
 

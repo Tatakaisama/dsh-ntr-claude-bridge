@@ -12,6 +12,8 @@ A minimal, zero-build, pure-CSS client bridge plugin for [DeepSeek Harness (DSH)
    - Reveals `dsh-ntr`'s real agent mode trigger (`button[data-ntr-selector="mode"]`) when `dsh-claude-style` redraws the permission slot.
    - Suppresses `dsh-claude-style`'s native DSH access control (`.dsh-claude-perm-container` and hero `[data-composer-segments]`) only for NTR seats, keeping non-NTR conversations completely untouched.
    - Aligns the NTR mode button and portaled dropdown menu (`.ntr-nselect-menu`) with `dsh-claude-style`'s footer control and popover card styling across light, dark, and host palettes.
+3. **No Duplicate Context Meter Row**:
+   - Hides `dsh-ntr`'s standalone `.ntr-acp-meter` under `body[data-dsh-claude-style]` so `conversation.composer.dock` does not show an extra context meter line below `dsh-claude-style`'s footer.
 
 ## Installation
 
