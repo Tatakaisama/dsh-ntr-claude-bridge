@@ -1,19 +1,28 @@
 # dsh-ntr-claude-bridge
 
-A minimal, zero-build client style bridge plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) that aligns `dsh-ntr` Ask / Permission cards and NTR mode selector menus with `dsh-claude-style` CSS variables.
+A minimal, zero-build, pure-CSS client bridge plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) that makes `dsh-ntr` and `dsh-claude-style` work cleanly together without touching either plugin's source code.
 
 ## Features
 
-- **Zero modification to `dsh-ntr` or `dsh-claude-style`**: Safe across upgrades of both plugins.
-- **Automatic theme tracking**: Uses live CSS custom properties exposed by `dsh-claude-style` under `body[data-dsh-claude-style]` (`--dsw-specific-input-major`, `--dsh-claude-table-head`, `--dsh-claude-divider`, `--dsh-claude-field-ring`, `--dsh-content-font-size`, `--dsh-claude-timing-feedback`, `--dsw-alias-*`), with graceful fallbacks when `dsh-claude-style` is disabled.
-- **Zero functional loss**: Pure CSS overlay; preserves all `dsh-ntr` Ask interactions (single/multi select, companion text input, pagination, collapse/expand, countdowns, and permission actions) and lets `dsh-ntr` handle agent mode options (`plan` / `default` / `acceptEdits`, etc.) natively.
+1. **Ask / Permission Question Cards follow `dsh-claude-style`**:
+   - Scoped strictly to `body[data-dsh-claude-style]`.
+   - Driven by live CSS variables exposed by `dsh-claude-style` and DSH theme aliases (`--dsw-specific-input-major`, `--dsh-claude-table-head`, `--dsh-claude-divider`, `--dsh-claude-field-ring`, `--dsh-claude-inverse-fill`, `--dsh-claude-inverse-ink`, `--dsh-claude-chip`, `--dsh-claude-hover-bg`, `--dsh-content-font-size`, `--dsh-claude-timing-feedback`, `--dsw-alias-*`), so background, border, accent, typography, and hover states automatically track future `dsh-claude-style` updates.
+   - Preserves all `dsh-ntr` Ask/Permission interactions (single/multi-select, custom inputs, pagination, collapse/expand, countdowns).
+2. **NTR Agent Mode Selector (`plan` / `default` / `acceptEdits`, etc.)**:
+   - Reveals `dsh-ntr`'s real agent mode trigger (`button[data-ntr-selector="mode"]`) when `dsh-claude-style` redraws the permission slot.
+   - Suppresses `dsh-claude-style`'s native DSH access control (`.dsh-claude-perm-container` and hero `[data-composer-segments]`) only for NTR seats, keeping non-NTR conversations completely untouched.
+   - Aligns the NTR mode button and portaled dropdown menu (`.ntr-nselect-menu`) with `dsh-claude-style`'s footer control and popover card styling across light, dark, and host palettes.
 
 ## Installation
 
-In your DSH profile directory (for example `~/.dsh/profiles/desktop`):
+Install directly from GitHub in DSH Market or in your DSH profile directory (for example `~/.dsh/profiles/desktop`):
 
 ```bash
-npm install github:Tatakaisama/dsh-ntr-claude-bridge
+github:Tatakaisama/dsh-ntr-claude-bridge
 ```
 
-Then add `"dsh-ntr-claude-bridge"` to `dsh.profile.bundles` in your profile's `package.json`, and restart DSH.
+## Verification
+
+```bash
+npm run check
+```

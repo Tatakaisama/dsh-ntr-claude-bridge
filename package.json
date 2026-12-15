@@ -1,7 +1,7 @@
 {
   "name": "dsh-ntr-claude-bridge",
-  "version": "0.1.0",
-  "description": "Style bridge for DeepSeek Harness (DSH): aligns dsh-ntr Ask/Permission cards and mode menu with dsh-claude-style CSS variables without modifying either plugin.",
+  "version": "0.2.0",
+  "description": "Pure CSS bridge for DeepSeek Harness (DSH): styles dsh-ntr Ask/Permission cards with live dsh-claude-style CSS variables and restores NTR's agent mode selector (plan / default / acceptEdits) when dsh-claude-style is enabled.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
@@ -26,6 +26,10 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js && node scripts/smoke.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
   "dsh": {
     "engines": {
       "dsh": ">=0.2.2-rc.3"
@@ -42,6 +46,7 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
+    "scripts",
     "README.md"
   ]
 }
