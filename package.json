@@ -1,7 +1,7 @@
 {
   "name": "dsh-ntr-claude-bridge",
-  "version": "0.3.0",
-  "description": "Lightweight bridge for DeepSeek Harness (DSH): aligns dsh-ntr Ask/Permission cards with live dsh-claude-style CSS variables, restores NTR's agent mode selector (plan / default / acceptEdits), hides NTR's duplicate context meter, and syncs real ACP context usage onto dsh-claude-style displays.",
+  "version": "0.4.0",
+  "description": "Claude Style compatibility for DSH NTR: native Ask, mode and context controls with session-scoped ACP occupancy panels.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
@@ -28,7 +28,8 @@
   },
   "scripts": {
     "check": "node --check index.js && node --check client.js && node scripts/smoke.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:browser": "node scripts/browser.mjs"
   },
   "dsh": {
     "engines": {
@@ -48,5 +49,11 @@
     "cordis.patch.yml",
     "scripts",
     "README.md"
-  ]
+  ],
+  "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.2",
+    "playwright-core": "1.55.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
 }

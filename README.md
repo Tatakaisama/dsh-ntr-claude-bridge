@@ -1,31 +1,38 @@
 # dsh-ntr-claude-bridge
 
-A minimal, zero-build client bridge plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) that makes `dsh-ntr` and `dsh-claude-style` work cleanly together without touching either plugin's source code.
+A zero-build DSH web plugin that keeps **NTR’s native controls** in a Claude Style conversation. It does not edit either upstream package, intercept network traffic or change the model’s context window.
 
-## Features
+## 0.4.0
 
-1. **Ask / Permission Question Cards follow `dsh-claude-style`**:
-   - Scoped strictly to `body[data-dsh-claude-style]`.
-   - Driven by live CSS variables exposed by `dsh-claude-style` and DSH theme aliases (`--dsw-specific-input-major`, `--dsh-claude-table-head`, `--dsh-claude-divider`, `--dsh-claude-field-ring`, `--dsh-claude-inverse-fill`, `--dsh-claude-inverse-ink`, `--dsh-claude-chip`, `--dsh-claude-hover-bg`, `--dsh-content-font-size`, `--dsh-claude-timing-feedback`, `--dsw-alias-*`), so background, border, accent, typography, and hover states automatically track future `dsh-claude-style` updates.
-   - Preserves all `dsh-ntr` Ask/Permission interactions (single/multi-select, custom inputs, pagination, collapse/expand, countdowns).
-2. **NTR Agent Mode Selector (`plan` / `default` / `acceptEdits`, etc.)**:
-   - Reveals `dsh-ntr`'s real agent mode trigger (`button[data-ntr-selector="mode"]`) when `dsh-claude-style` redraws the permission slot.
-   - Suppresses `dsh-claude-style`'s native DSH access control (`.dsh-claude-perm-container` and hero `[data-composer-segments]`) only for NTR seats, keeping non-NTR conversations completely untouched.
-   - Aligns the NTR mode button and portaled dropdown menu (`.ntr-nselect-menu`) with `dsh-claude-style`'s footer control and popover card styling across light, dark, and host palettes.
-3. **Single, Accurate Context Meter Display**:
-   - Hides `dsh-ntr`'s duplicate `.ntr-acp-meter` row under `body[data-dsh-claude-style]` while keeping it as the live ACP `usage_update` source.
-   - Mirrors the agent's real context occupancy (`percent` and `used / size`) onto `dsh-claude-style`'s footer pie/ring (`[data-dsh-claude-meter-ring]`), hover dialog header (`[data-dsh-claude-context-panel]`), collapsed mini summary, and session panel context header/remaining space (`.dsh-claude-panel-context`), leaving category breakdown rows untouched and cleanly restoring non-NTR conversations.
+- **Ask and permissions** — NTR still renders the questions, options, inputs, timers and action buttons. Scoped CSS uses Claude Style and DSH theme variables. No answers, keyboard handlers or submission logic are reimplemented.
+- **Agent mode** — restores the actual NTR mode button and suppresses duplicate DSH access controls in that seat only. Only the portaled menu linked to the open mode button is themed. With no reliable match, the menu keeps NTR’s styling.
+- **Composer** — NTR’s own context button and click-open popup replace the projected reading visually. The button stays in its original React tree. The bridge reserves the Claude footer position, uses CSS anchor positioning or measured coordinates, and leaves the native button in the dock if there is no usable seat. Ring/pie, number visibility and theme tokens follow Claude Style. When the two readings disagree, the icon uses NTR’s percentage and theme-based ramp approximations or configured custom stops rather than copying the wrong projected colour.
+- **Session panel** — the context section and collapsed summary display the agent’s reported `used / size` and remaining space. Hover over the figures for full token counts. No DSH category estimates or compaction thresholds are mixed into the ACP reading. Session totals, costs and other sections are left alone. Non-ACP sessions render the original Claude Style components.
+
+### Data and compatibility
+
+The bridge shares a read-only subscription to the NTR Store per DSH session. It checks the session identity before using a row, prefers live sessions, and labels the last reported reading of a released session. When no matching Store is available it can read NTR’s `/acp` → `session/chat-list` RPC. Only the fallback refreshes periodically (5 seconds while visible and in ACP mode). Late responses are discarded on switch, unsubscribe or a newer Store reading. The panel never reconstructs counts from rounded tooltips.
+
+No valid sample means **no context data yet**, not 0% or a presumed 1M window. `0 / positive capacity` is a valid empty context. The native footer rounds to whole percentages; the panel can show tenths. Both reflect the agent’s last report, not a fresh tokenizer pass.
+
+Targets the NTR 0.7.1 and Claude Style 0.23.2 component contracts. The integration uses DSH session slots and the host React runtime. Themes can change colours and metrics without a bridge rebuild. Upstream changes to slot IDs, DOM structure or injected services may require an adapter update. Unsupported features fall back to upstream UI. Disabling Claude Style or unloading the bridge removes its layout overrides and slot registrations.
 
 ## Installation
 
-Install directly from GitHub in DSH Market or in your DSH profile directory (for example `~/.dsh/profiles/desktop`):
+Install `dsh-ntr` and `dsh-claude-style`, then install the bridge from GitHub in DSH Market or your DSH profile:
 
-```bash
+```text
 github:Tatakaisama/dsh-ntr-claude-bridge
 ```
 
+If your profile pins a Git commit, update the bridge through the market to pick up a newer revision. No build step or additional runtime package is needed.
+
 ## Verification
 
-```bash
-npm run check
+```sh
+npm run check          # syntax and dependency-free Store/RPC tests
+npm ci                 # development dependencies only
+npm run test:browser   # local Chrome, or set CHROME_PATH to a Chromium executable
 ```
+
+The browser test mounts React with DSH SlotCore and simulated upstream surfaces. It exercises two sessions, popup interaction, CSS anchors and measured positioning, mode menu isolation, missing data, panel reload, theme switching and teardown. This is not an end-to-end live Agent test.
