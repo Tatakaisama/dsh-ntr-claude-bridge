@@ -1029,14 +1029,295 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
       }
     }
 
+    function acpModelOf(ui, sessionId, preset) {
+      if (!ui || !sessionId) return null
+      const mode = preset ? preset === 'acp' : ui.acpMode?.[sessionId]
+      if (mode !== true) return null
+      const rows = ui.chatSessionsFor === sessionId && Array.isArray(ui.chatSessions) ? ui.chatSessions : []
+      const bound = rows.find(row => row && !row.released) ?? rows[0]
+      const agents = Array.isArray(ui.agents) ? ui.agents : []
+      const hasAgent = id => typeof id === 'string' && agents.some(agent => agent?.id === id)
+      const lockedTo = ui.chatLockedAgent?.[sessionId] ?? bound?.agentId ?? ui.chatPendingLock?.[sessionId]
+      const defaultAgent = ui.defaultAgent ?? ui.autoDefault?.agentId
+      const boundAgent = ui.chatBoundAgent?.[sessionId]
+      const agentId = lockedTo
+        ?? (hasAgent(boundAgent) ? boundAgent : bound?.agentId ?? (hasAgent(defaultAgent) ? defaultAgent : undefined))
+      const record = ui.chatChoice?.[sessionId]
+      const auto = rows.length === 0 && ui.autoDefault?.agentId === agentId && ui.autoDefault?.modelId
+        ? { agentId: ui.autoDefault.agentId, modelId: ui.autoDefault.modelId }
+        : undefined
+      const choice = !record ? auto
+        : !auto || record.agentId !== auto.agentId ? record
+        : { ...auto, ...record, modelId: record.modelId ?? auto.modelId }
+      const pick = choice && choice.agentId === agentId ? choice : undefined
+      const modelId = bound?.released === true
+        ? (pick?.modelId ?? bound?.modelId)
+        : (bound?.modelId ?? pick?.modelId)
+      if (typeof modelId === 'string' && modelId) return modelId
+      const currentVal = agentId ? ui.seatCatalogs?.[agentId]?.currentModel?.value : undefined
+      if (agentId && typeof currentVal === 'string' && currentVal) return `${agentId}@${currentVal}`
+      return typeof agentId === 'string' && agentId ? agentId : null
+    }
+
+    function overlayModelSnapshot(origSnap, acpModel) {
+      if (!acpModel) return origSnap
+      const groups = Array.isArray(origSnap?.groups) ? origSnap.groups.filter(g => g?.id !== 'acp') : []
+      return {
+        ...(origSnap && typeof origSnap === 'object' ? origSnap : { status: 'ready' }),
+        current: {
+          ...(origSnap?.current && typeof origSnap.current === 'object' ? origSnap.current : {}),
+          provider: 'acp',
+          model: acpModel,
+        },
+        groups: [...groups, { id: 'acp', name: 'NTR', models: [{ id: acpModel, name: acpModel }] }],
+      }
+    }
+
+    // Read-only view over DSH's modelDirectories so Claude Style's mascot
+    // follows live NTR model picks immediately (including in new windows before
+    // the first turn) without mutating either upstream plugin or routing state.
+    function installModelBridge(ctx, doc) {
+      let disposed = false, dirs, origDirectoryFor, slots, acpStore, offAcp, offList, list
+      let offSlots = [], activeHandles = new Set(), wrapped = new WeakMap()
+      let timers = [], lastReload = 0
+
+      function resolveSessionId(key) {
+        try {
+          const bound = service(ctx, 'sessions')?.binding?.(key)?.session
+          return typeof bound === 'string' && bound ? bound : String(key)
+        } catch {
+          return String(key)
+        }
+      }
+
+      function currentAcpModel(key) {
+        if (disposed || !doc.body?.hasAttribute(SKIN) || !acpStore) return null
+        let ui, row
+        const sessionId = resolveSessionId(key)
+        try { ui = acpStore.getSnapshot?.() } catch { return null }
+        try { row = list?.getSnapshot?.()?.byId?.[sessionId] } catch { /* optional */ }
+        if (row?.origin === 'subagent') return null
+        const preset = row?.agentPreset ?? row?.projectionValues?.agentPreset
+        return acpModelOf(ui, sessionId, preset)
+      }
+
+      function notifyAll() {
+        for (const handle of activeHandles) handle.notify()
+      }
+
+      function syncAcpStore() {
+        const nextSlots = service(ctx, 'slots')
+        if (nextSlots !== slots) {
+          for (const off of offSlots) off?.()
+          offSlots = []
+          slots = nextSlots
+          if (slots?.subscribe) {
+            try {
+              for (const key of [INPUT, DOCK]) offSlots.push(slots.subscribe(key, syncAcpStore))
+            } catch { /* optional */ }
+          }
+        }
+        let nextStore
+        try {
+          const entry = slots?.entriesOfSlot ? ntrEntry(slots) : undefined
+          if (entry?.inject) nextStore = entry.inject('__ncb__')?.acp
+        } catch { /* optional */ }
+        if (nextStore !== acpStore) {
+          offAcp?.()
+          offAcp = undefined
+          acpStore = nextStore
+          try { offAcp = acpStore?.subscribe?.(notifyAll) } catch { offAcp = undefined }
+          notifyAll()
+        }
+        const nextList = service(ctx, 'sessions')?.list
+        if (nextList !== list) {
+          offList?.()
+          offList = undefined
+          list = nextList
+          try { offList = list?.subscribe?.(notifyAll) } catch { offList = undefined }
+          notifyAll()
+        }
+      }
+
+      function wrapDirectory(key, origDir) {
+        if (!origDir || typeof origDir !== 'object' || !origDir.store?.getSnapshot) return origDir
+        const existing = wrapped.get(origDir)
+        if (existing) return existing
+        const listeners = new Set()
+        let offOrig, lastOrig, lastModel = null, lastOverlay
+        function getSnapshot() {
+          const origSnap = origDir.store.getSnapshot()
+          const model = currentAcpModel(key)
+          if (!model) {
+            lastOrig = origSnap
+            lastModel = null
+            lastOverlay = origSnap
+            return origSnap
+          }
+          if (origSnap === lastOrig && model === lastModel && lastOverlay !== undefined) return lastOverlay
+          lastOrig = origSnap
+          lastModel = model
+          lastOverlay = overlayModelSnapshot(origSnap, model)
+          return lastOverlay
+        }
+        function emit() {
+          for (const fn of [...listeners]) {
+            try { fn() } catch { /* isolate consumer errors */ }
+          }
+        }
+        const handle = {
+          origDir,
+          notify() {
+            if (!listeners.size) return
+            const prevModel = lastModel
+            const nextModel = currentAcpModel(key)
+            if (nextModel !== prevModel) {
+              lastOverlay = undefined
+              emit()
+            }
+          },
+        }
+        function subscribe(fn) {
+          if (typeof fn !== 'function') return () => {}
+          if (!listeners.size) {
+            activeHandles.add(handle)
+            try { offOrig = origDir.store.subscribe?.(emit) } catch { offOrig = undefined }
+          }
+          listeners.add(fn)
+          return () => {
+            listeners.delete(fn)
+            if (!listeners.size) {
+              activeHandles.delete(handle)
+              offOrig?.()
+              offOrig = undefined
+            }
+          }
+        }
+        const storeProxy = new Proxy(origDir.store, {
+          get(target, prop, receiver) {
+            if (prop === 'getSnapshot') return getSnapshot
+            if (prop === 'subscribe') return subscribe
+            const val = Reflect.get(target, prop, receiver)
+            return typeof val === 'function' ? val.bind(target) : val
+          },
+        })
+        const dirProxy = new Proxy(origDir, {
+          get(target, prop, receiver) {
+            if (prop === 'store') return storeProxy
+            const val = Reflect.get(target, prop, receiver)
+            return typeof val === 'function' ? val.bind(target) : val
+          },
+        })
+        wrapped.set(origDir, dirProxy)
+        return dirProxy
+      }
+
+      function attach() {
+        syncAcpStore()
+        const nextDirs = service(ctx, 'modelDirectories')
+        if (nextDirs === dirs) return
+        if (dirs && origDirectoryFor) {
+          try { dirs.directoryFor = origDirectoryFor } catch { /* read-only */ }
+        }
+        dirs = nextDirs
+        origDirectoryFor = undefined
+        if (!dirs || typeof dirs.directoryFor !== 'function') return
+        const orig = dirs.directoryFor
+        try {
+          dirs.directoryFor = function directoryFor(key) {
+            const origDir = orig.apply(this, arguments)
+            return disposed ? origDir : wrapDirectory(key, origDir)
+          }
+          origDirectoryFor = orig
+        } catch {
+          dirs = undefined
+        }
+      }
+
+      function clearTimers() {
+        for (const id of timers) clearTimeout(id)
+        timers.length = 0
+      }
+
+      function reloadActiveDirectories() {
+        if (disposed || !doc.body?.hasAttribute(SKIN)) return
+        const now = Date.now()
+        if (now - lastReload < 250) return
+        lastReload = now
+        for (const handle of activeHandles) {
+          try {
+            const p = handle.origDir.load?.()
+            if (p && typeof p.catch === 'function') p.catch(() => {})
+          } catch { /* optional */ }
+        }
+        notifyAll()
+      }
+
+      function bumpOnSend() {
+        if (disposed || !doc.body?.hasAttribute(SKIN)) return
+        clearTimers()
+        reloadActiveDirectories()
+        for (const ms of [350, 1200]) {
+          const id = setTimeout(() => {
+            timers = timers.filter(t => t !== id)
+            reloadActiveDirectories()
+          }, ms)
+          timers.push(id)
+        }
+      }
+
+      function onSubmit() { bumpOnSend() }
+      function onKeyDown(ev) {
+        if (ev.isComposing || ev.key !== 'Enter' || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return
+        const target = ev.target
+        if (!target || typeof target.tagName !== 'string') return
+        if (target.tagName === 'TEXTAREA' || target.isContentEditable) bumpOnSend()
+      }
+      function onClick(ev) {
+        const target = ev.target
+        if (!target || typeof target.closest !== 'function') return
+        if (target.closest('button[type="submit"],[data-slot*="send"],button[aria-label*="发送" i],button[aria-label*="Send" i]')) {
+          bumpOnSend()
+        }
+      }
+
+      doc.addEventListener('submit', onSubmit, true)
+      doc.addEventListener('keydown', onKeyDown, true)
+      doc.addEventListener('click', onClick, true)
+      attach()
+
+      return {
+        sync() { attach(); notifyAll() },
+        stop() {
+          disposed = true
+          clearTimers()
+          doc.removeEventListener('submit', onSubmit, true)
+          doc.removeEventListener('keydown', onKeyDown, true)
+          doc.removeEventListener('click', onClick, true)
+          offAcp?.()
+          offList?.()
+          for (const off of offSlots) off?.()
+          offSlots = []
+          if (dirs && origDirectoryFor) {
+            try { dirs.directoryFor = origDirectoryFor } catch { /* read-only */ }
+          }
+          notifyAll()
+          activeHandles.clear()
+          acpStore = list = slots = dirs = origDirectoryFor = undefined
+        },
+      }
+    }
+
     function apply(ctx) {
       ctx.effect(() => {
         const style = document.createElement('style')
         style.id = STYLE_ID
         style.textContent = BRIDGE_CSS
         document.head.appendChild(style)
+        const modelBridge = installModelBridge(ctx, document)
         let stopLayout, stopSlots, registry
         function toggle() {
+          modelBridge.sync()
           const active = document.body.hasAttribute(SKIN)
           if (!active) {
             stopSlots?.()
@@ -1066,6 +1347,7 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
         return () => {
           observer.disconnect()
           off?.()
+          modelBridge.stop()
           stopSlots?.()
           stopLayout?.()
           style.remove()
@@ -1076,7 +1358,10 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
     exports.name = 'dsh-ntr-claude-bridge'
     exports.inject = []
     exports.apply = apply
-    exports._internals = { occupancy, createUsageSource, formatPanelTokens, formatPanelPercent, PENDING, toneFor }
+    exports._internals = {
+      occupancy, createUsageSource, formatPanelTokens, formatPanelPercent, PENDING, toneFor,
+      acpModelOf, overlayModelSnapshot, installModelBridge,
+    }
     return module.exports
   },
 })

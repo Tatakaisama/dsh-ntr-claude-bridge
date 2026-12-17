@@ -53,14 +53,42 @@ try {
     core.inject = (_, run) => run()
     core.register({ name: 'root', children: Object.fromEntries([input, dock, section, actions].map(name =>
       [name, { kind: name === actions ? 'keyed' : 'list', scope: 'session' }])) }, () => null)
-    let state = { acpMode: { a: true, b: false }, chatSessionsFor: 'a', chatSessions: [{ usage: { used: 104800, size: 200000 } }] }
+    let state = {
+      agents: [{ id: 'agy' }, { id: 'codex' }],
+      autoDefault: { agentId: 'agy', modelId: 'agy@claude-opus-5-5' },
+      acpMode: { a: true, b: false },
+      chatBoundAgent: {},
+      chatLockedAgent: {},
+      chatChoice: {},
+      chatSessionsFor: 'a',
+      chatSessions: [{ agentId: 'agy', modelId: 'agy@claude-opus-5-5', usage: { used: 104800, size: 200000 } }],
+    }
     const subs = new Set()
     const acp = { getSnapshot: () => state, subscribe(fn) { subs.add(fn); return () => subs.delete(fn) },
       label: zh => zh, loadChatSessions() {} }
     window.update = (active, usage) => {
-      state = { ...state, acpMode: { a: active, b: false }, chatSessions: [{ usage }] }
+      state = { ...state, acpMode: { a: active, b: false }, chatSessions: [{ agentId: 'agy', modelId: 'agy@claude-opus-5-5', usage }] }
       for (const fn of subs) fn()
     }
+    window.updateModel = (agentId, modelId) => {
+      state = {
+        ...state,
+        chatBoundAgent: { ...state.chatBoundAgent, a: agentId },
+        chatChoice: { ...state.chatChoice, a: { agentId, modelId } },
+        chatSessions: [{ ...state.chatSessions[0], agentId, modelId }],
+      }
+      for (const fn of subs) fn()
+    }
+    const nativeSnap = { status: 'ready', current: { provider: 'self', model: 'Deepseek v4.1 Flash' },
+      groups: [{ id: 'self', name: 'Self', models: [{ id: 'Deepseek v4.1 Flash', name: 'Deepseek v4.1 Flash' }] }] }
+    const rawDirs = new Map()
+    const origDirFor = key => {
+      if (!rawDirs.has(key)) rawDirs.set(key, { store: { getSnapshot: () => nativeSnap, subscribe: () => () => {} }, load() { return Promise.resolve() } })
+      return rawDirs.get(key)
+    }
+    const modelDirectories = { directoryFor: origDirFor }
+    window.modelDirectories = modelDirectories
+    window.origDirFor = origDirFor
     const original = props => h('em', null, 'original:' + props.sessionId)
     const install = () => core.register({ name: section, id, order: 10, label: () => '上下文' }, original)
     let release = install()
@@ -84,7 +112,7 @@ try {
     let removeMeter = registerMeter()
     window.unloadNtr = () => { removeInput(); removeMeter() }
     window.loadNtr = () => { removeInput = registerInput(); removeMeter = registerMeter() }
-    const ctx = { slots: core, effect(fn) { window.dispose = fn() } }
+    const ctx = { slots: core, modelDirectories, effect(fn) { window.dispose = fn() } }
     modules['dsh-ntr-claude-bridge'].apply(ctx)
     const root = ReactDOM.createRoot(document.querySelector('main'))
     const cells = (name, sessionId) => core.entriesOfSlot(name).map(e => h(e.component,
@@ -109,6 +137,16 @@ try {
   }
   await wait(aligned)
   await wait(() => document.querySelector('#a [data-ncb-context]'))
+  assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('a').store.getSnapshot().current.model), 'agy@claude-opus-5-5')
+  assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('b').store.getSnapshot().current.model), 'Deepseek v4.1 Flash')
+  await page.evaluate(() => {
+    window.modelNotifications = 0
+    window.offModel = window.modelDirectories.directoryFor('a').store.subscribe(() => { window.modelNotifications++ })
+    window.updateModel('codex', 'codex@gpt-6-luna')
+  })
+  assert.equal(await page.evaluate(() => window.modelNotifications), 1)
+  assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('a').store.getSnapshot().current.model), 'codex@gpt-6-luna')
+  await page.evaluate(() => window.offModel())
   assert.equal(await q('#a .dsh-claude-panel-figures').getAttribute('title'), '104,800 / 200,000 tokens')
   assert.equal(await q('#a .dsh-claude-panel-legend-row').count(), 2)
   assert.equal(await q('#a .is-free dd').first().getAttribute('title'), '95,200 tokens')
@@ -171,6 +209,8 @@ try {
   await wait(aligned)
   await page.evaluate(() => dispose())
   await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-seat]'))
+  assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor === window.origDirFor), true)
+  assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('a').store.getSnapshot().current.model), 'Deepseek v4.1 Flash')
   assert.equal(await q('[data-ncb-mode-menu], [data-ncb-acp], [data-ncb-native], #dsh-ntr-claude-bridge-style').count(), 0)
   assert.deepEqual(errors, [])
   console.log('OK: Chromium, React, DSH SlotCore, native controls, layout, split sessions, reload and disposal')
