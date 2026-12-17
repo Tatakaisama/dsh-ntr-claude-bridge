@@ -2,6 +2,10 @@
 
 A zero-build DSH web plugin that keeps **NTR’s native controls** in a Claude Style conversation. It does not edit either upstream package, intercept network traffic or change the model’s context window.
 
+## 0.4.1
+
+- **Model / Mascot sync** — bridges live NTR ACP model selection into DSH’s `modelDirectories` snapshot and re-emits store updates on model changes or prompt submissions so Claude Style’s model-bound mascot switches immediately in new and existing windows. All existing 0.4.0 bridge behaviors are unchanged.
+
 ## 0.4.0
 
 - **Ask and permissions** — NTR still renders the questions, options, inputs, timers and action buttons. Scoped CSS uses Claude Style and DSH theme variables. No answers, keyboard handlers or submission logic are reimplemented.
