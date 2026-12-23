@@ -2,6 +2,10 @@
 
 A zero-build DSH web plugin that keeps **NTR’s native controls** in a Claude Style conversation. It does not edit either upstream package, intercept network traffic or change the model’s context window.
 
+## 0.4.2
+
+- **DS Bot compatibility (`acp` session guard)** — preserves NTR’s real DSH `sessionId` on `provider === 'acp'` `llm/stream` calls when `ds-bot` is installed, bypassing `ds-bot`’s `cacheAffinitySession` session-ID hashing and `gateSharedProvider` throttling without modifying `ds-bot`. Works across plugin load orders, `ds-bot` updates/reloads, and bridge reloads so NTR task and ask windows keep displaying reliably.
+
 ## 0.4.1
 
 - **Model / Mascot sync** — bridges live NTR ACP model selection into DSH’s `modelDirectories` snapshot and re-emits store updates on model changes or prompt submissions so Claude Style’s model-bound mascot switches immediately in new and existing windows. All existing 0.4.0 bridge behaviors are unchanged.

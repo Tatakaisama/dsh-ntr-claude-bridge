@@ -1,6 +1,6 @@
 {
   "name": "dsh-ntr-claude-bridge",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Claude Style compatibility for DSH NTR: native Ask, mode and context controls with session-scoped ACP occupancy panels.",
   "keywords": [
     "dsh-plugin",
