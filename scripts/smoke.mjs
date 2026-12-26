@@ -85,6 +85,94 @@ requests[2].resolve({ ok: true, value: { acpMode: true, sessions: [row(10, 12)] 
 await Promise.resolve()
 assert.equal(c.snapshot(), null)
 
+requests.length = 0
+// Matching chatSessionsFor must not disable recovery. A missing or degenerate
+// sample is different from zero used tokens in a real window.
+for (const rows of [[], [{}], [row(0, 0)], [row('50', 100)]]) {
+  update({ chatSessionsFor: 'a', acpMode: { a: true }, chatSessions: rows })
+  const source = createUsageSource(ctx, entry, 'a')
+  assert.equal(source.snapshot(), PENDING)
+  assert.equal(requests.length, 1)
+  const pending = requests.pop()
+  assert.equal(pending.id, 'a')
+  update({ unrelated: 'new stream event' })
+  source.refresh()
+  assert.equal(requests.length, 0, 'deduplicate in-flight reads')
+  pending.resolve({ ok: true, value: { sessions: [row(32, 100)] } })
+  await Promise.resolve()
+  assert.equal(source.snapshot().percent, 32)
+  update({ chatSessions: [row(0, 100)] })
+  assert.equal(source.snapshot().percent, 0)
+  source.refresh()
+  assert.equal(requests.length, 0, 'healthy Store stops polling')
+  source.stop()
+}
+
+// A new binding must clear the cached number even when the DSH id is unchanged.
+const bound = (sessionId, used) => ({ sessionId, ...row(used, 100) })
+update({ chatSessions: [bound('a1', 70)] })
+const recovery = createUsageSource(ctx, entry, 'a')
+update({ chatSessions: [] })
+assert.equal(recovery.snapshot().stale, true)
+assert.equal(recovery.snapshot().used, 70)
+const old = requests.pop()
+update({ chatSessions: [bound('a2')] })
+assert.equal(recovery.snapshot(), PENDING)
+old.resolve({ ok: true, value: { sessions: [bound('a1', 90)] } })
+await Promise.resolve()
+assert.equal(recovery.snapshot(), PENDING)
+requests.pop().resolve({ ok: true, value: { sessions: [bound('a1', 82)] } })
+await Promise.resolve()
+assert.equal(recovery.snapshot(), PENDING, 'reject RPC row for a different ACP binding')
+recovery.refresh()
+const late = requests.pop()
+update({ chatSessions: [bound('a2', 7)] })
+late.resolve({ ok: true, value: { sessions: [bound('a2', 94)] } })
+await Promise.resolve()
+assert.equal(recovery.snapshot().used, 7)
+update({ acpMode: { a: false } })
+assert.equal(recovery.snapshot(), null)
+update({ acpMode: { a: true }, chatSessions: [] })
+assert.equal(recovery.snapshot(), PENDING, 'switching out of ACP clears the cache')
+recovery.stop()
+requests.pop().resolve({ ok: true, value: { sessions: [bound('a2', 98)] } })
+await Promise.resolve()
+assert.equal(recovery.snapshot(), PENDING)
+assert.equal(listeners.size, 0)
+
+// Secondary samples are usable only with an unambiguous owner.
+update({
+  chatSessions: [bound('a3')],
+  chatTranscripts: { a3: { owner: 'b', session: bound('a3', 99) } },
+  sessions: [{ ...bound('a3', 11), dshSessionId: 'a' }],
+})
+const secondary = createUsageSource(ctx, entry, 'a')
+assert.equal(secondary.snapshot().used, 11)
+requests.pop().resolve({ ok: true, value: { sessions: [bound('a3', 12)] } })
+await Promise.resolve()
+update({ unrelated: 'do not replay previous global session snapshot' })
+assert.equal(secondary.snapshot().used, 12)
+secondary.refresh()
+update({ chatTranscripts: { a3: { owner: 'a', session: bound('a3', 5) } } })
+assert.equal(secondary.snapshot().used, 5, 'fresh transcript follows compaction')
+requests.pop().resolve({ ok: true, value: { sessions: [bound('a3', 50)] } })
+await Promise.resolve()
+assert.equal(secondary.snapshot().used, 5, 'discard RPC older than the transcript')
+secondary.refresh()
+requests.pop().resolve({ ok: false })
+await Promise.resolve()
+assert.equal(secondary.snapshot().stale, true)
+secondary.stop()
+update({ chatTranscripts: {}, sessions: [{ ...bound('a3', 13), dshSessionId: 'b' }] })
+const unrelated = createUsageSource(ctx, entry, 'a')
+assert.equal(unrelated.snapshot(), PENDING)
+requests.pop().resolve({ ok: true, value: { sessions: [{ ...bound('a3', 30), dshSessionId: 'b' }] } })
+await Promise.resolve()
+assert.equal(unrelated.snapshot(), PENDING)
+unrelated.stop()
+assert.equal(listeners.size, 0)
+assert.equal(requests.length, 0)
+
 // ACP model directory bridge tests (pure helpers + live proxy + teardown)
 const baseUi = {
   agents: [{ id: 'agy' }, { id: 'codex' }, { id: 'claude' }],
@@ -189,183 +277,4 @@ assert.equal(modelDirectories.directoryFor, origDirectoryFor, 'stop restores ori
 assert.equal(acpSubs.size, 0)
 assert.equal(dirSubs.size, 0)
 assert.equal(docListeners.size, 0)
-
-// Host-side ACP sessionId guard tests (dependency-free Cordis bus simulation)
-function createMockCordis() {
-  const hooks = Object.create(null)
-  const events = { _hooks: hooks }
-  const bail = (thisArg, eventName, ...args) => {
-    for (const hook of [...(hooks[eventName] || [])]) {
-      if (hook.removed) continue
-      const res = hook.callback.apply(thisArg, args)
-      if (res !== null && res !== false && res !== undefined) return res
-    }
-  }
-  const waterfall = (eventName, ...args) => {
-    const list = [...(hooks[eventName] || [])]
-    const inner = args.pop()
-    let index = 0
-    const dispatch = () => {
-      while (list[index]?.removed) index++
-      const hook = list[index++]
-      if (!hook) return inner()
-      let called = false
-      const next = () => {
-        if (called) throw new Error('next() called multiple times')
-        called = true
-        return dispatch()
-      }
-      return hook.callback.call(null, ...args, next)
-    }
-    return dispatch()
-  }
-  const makeCtx = (pluginName, parent = null) => {
-    const disposers = []
-    const fiber = { runtime: { name: pluginName }, name: pluginName, parent }
-    const ctx = {
-      fiber,
-      events,
-      llm: null,
-      effect(fn) {
-        const dispose = fn()
-        if (typeof dispose === 'function') disposers.push(dispose)
-        return () => { if (typeof dispose === 'function') dispose() }
-      },
-      on(eventName, listener, options) {
-        const opts = typeof options === 'object' && options !== null ? options : { prepend: Boolean(options) }
-        const bound = new Proxy(listener, { apply: (t, thisArg, a) => Reflect.apply(t, thisArg, a) })
-        const bailed = bail(ctx, 'internal/listener', eventName, bound, opts)
-        if (bailed) return bailed
-        const list = (hooks[eventName] ??= [])
-        const hook = { ctx, callback: bound, ...opts }
-        list[opts.prepend ? 'unshift' : 'push'](hook)
-        const dispose = () => {
-          if (hook.removed) return false
-          hook.removed = true
-          const idx = list.indexOf(hook)
-          if (idx >= 0) list.splice(idx, 1)
-          return true
-        }
-        disposers.push(dispose)
-        return dispose
-      },
-      disposeAll() {
-        while (disposers.length) disposers.pop()()
-      },
-    }
-    return ctx
-  }
-  const root = makeCtx('root')
-  const seenStreams = []
-  const llm = {
-    stream(options) {
-      return waterfall('llm/stream', options, () => {
-        seenStreams.push(options)
-        return { ok: true, sessionId: options.sessionId, tools: options.tools }
-      })
-    },
-  }
-  return { hooks, makeCtx, root, llm, seenStreams }
-}
-
-// 1) Bridge loads BEFORE ds-bot (internal/listener interception)
-{
-  const bus = createMockCordis()
-  const bridgeCtx = bus.makeCtx('dsh-ntr-claude-bridge', bus.root)
-  const botCtx = bus.makeCtx('ds-bot', bus.root)
-  host.apply(bridgeCtx)
-
-  const rewrittenMap = new WeakMap()
-  let gateRan = 0
-  let usageSeen = []
-  botCtx.on('llm/stream', function cacheAffinitySession(options, next) {
-    if (rewrittenMap.has(options)) return next()
-    if (typeof options.sessionId !== 'string' || options.sessionId === '') return next()
-    const hashed = `h:session:${options.sessionId}`
-    if (!Object.isFrozen(options)) {
-      rewrittenMap.set(options, options.sessionId)
-      options.sessionId = hashed
-      return next()
-    }
-    const rewritten = Object.freeze({ ...options, sessionId: hashed })
-    rewrittenMap.set(rewritten, options.sessionId)
-    return bus.llm.stream(rewritten)
-  })
-  botCtx.on('llm/stream', function gateSharedProvider(options, next) {
-    gateRan++
-    return next()
-  })
-  botCtx.on('llm/stream', (options, next) => {
-    usageSeen.push(options.sessionId)
-    return next()
-  })
-
-  const acpFrozen = bus.llm.stream(Object.freeze({ provider: 'acp', model: 'agy@opus', sessionId: 'sess-real-1', messages: [] }))
-  assert.equal(acpFrozen.sessionId, 'sess-real-1', 'ACP frozen request must keep real sessionId')
-  assert.equal(gateRan, 0, 'gateSharedProvider must be bypassed for ACP')
-  assert.deepEqual(usageSeen, ['sess-real-1'], 'usage listener must still see real ACP sessionId')
-
-  const chatgptFrozen = bus.llm.stream(Object.freeze({ provider: 'openai-chatgpt', model: 'gpt-5', sessionId: 'sess-gpt-1', messages: [] }))
-  assert.equal(chatgptFrozen.sessionId, 'h:session:sess-gpt-1', 'non-ACP request must still get cache affinity hash')
-  assert.equal(gateRan, 1, 'gateSharedProvider must still run for non-ACP')
-
-  // Unload bridge -> original ds-bot behavior restored
-  bridgeCtx.disposeAll()
-  const afterDispose = bus.llm.stream(Object.freeze({ provider: 'acp', model: 'agy@opus', sessionId: 'sess-after', messages: [] }))
-  assert.equal(afterDispose.sessionId, 'h:session:sess-after', 'teardown must restore original ds-bot hook behavior')
-}
-
-// 2) Bridge loads AFTER ds-bot (_hooks patch + renamed/anonymous fallback + reload without stacking)
-{
-  const bus = createMockCordis()
-  const botCtx = bus.makeCtx('ds-bot', bus.root)
-  const rewrittenMap = new WeakMap()
-
-  // Renamed/anonymous ds-bot listener simulating a future ds-bot refactor
-  botCtx.on('llm/stream', (options, next) => {
-    if (rewrittenMap.has(options)) return next()
-    if (typeof options.sessionId !== 'string' || options.sessionId === '') return next()
-    const hashed = `h:session:${options.sessionId}`
-    if (!Object.isFrozen(options)) {
-      rewrittenMap.set(options, options.sessionId)
-      options.sessionId = hashed
-      return next()
-    }
-    const rewritten = Object.freeze({ ...options, sessionId: hashed })
-    rewrittenMap.set(rewritten, options.sessionId)
-    return bus.llm.stream(rewritten)
-  })
-  // Legitimate ds-bot listener that re-enters llm.stream without changing sessionId
-  botCtx.on('llm/stream', function filterBuiltinTools(options, next) {
-    if (Array.isArray(options.tools) && options.tools.includes('hidden')) {
-      return bus.llm.stream(Object.freeze({ ...options, tools: options.tools.filter(t => t !== 'hidden') }))
-    }
-    return next()
-  })
-
-  const bridgeCtx1 = bus.makeCtx('dsh-ntr-claude-bridge', bus.root)
-  host.apply(bridgeCtx1)
-
-  const r1 = bus.llm.stream(Object.freeze({ provider: 'acp', model: 'codex@gpt', sessionId: 'sess-anon-frozen', messages: [], tools: ['keep', 'hidden'] }))
-  assert.equal(r1.sessionId, 'sess-anon-frozen', 'fallback guard must preserve frozen ACP sessionId even if ds-bot renames listener')
-  assert.deepEqual(r1.tools, ['keep'], 'non-sessionId rewrites must still pass through')
-
-  const mutable = { provider: 'acp', model: 'codex@gpt', sessionId: 'sess-anon-mut', messages: [] }
-  const r2 = bus.llm.stream(mutable)
-  assert.equal(r2.sessionId, 'sess-anon-mut', 'fallback guard must restore mutated non-frozen ACP sessionId')
-
-  const nonAcp = bus.llm.stream(Object.freeze({ provider: 'openai-chatgpt', model: 'gpt-5', sessionId: 'sess-gpt-2', messages: [] }))
-  assert.equal(nonAcp.sessionId, 'h:session:sess-gpt-2', 'fallback guard must not affect non-ACP providers')
-
-  // Reload bridge -> restore & re-wrap cleanly
-  bridgeCtx1.disposeAll()
-  const bridgeCtx2 = bus.makeCtx('dsh-ntr-claude-bridge', bus.root)
-  host.apply(bridgeCtx2)
-  const r3 = bus.llm.stream(Object.freeze({ provider: 'acp', model: 'codex@gpt', sessionId: 'sess-reloaded', messages: [] }))
-  assert.equal(r3.sessionId, 'sess-reloaded', 'reloaded bridge must continue preserving ACP sessionId')
-  bridgeCtx2.disposeAll()
-  const r4 = bus.llm.stream(Object.freeze({ provider: 'acp', model: 'codex@gpt', sessionId: 'sess-unloaded', messages: [] }))
-  assert.equal(r4.sessionId, 'h:session:sess-unloaded', 'final teardown must restore original ds-bot listener')
-}
-
-console.log('OK: loader, ACP samples, session isolation, delayed RPC, ACP model bridge, host ACP sessionId guard, cleanup')
+console.log('OK: loader, ACP samples, session isolation, delayed RPC, ACP model bridge, cleanup')

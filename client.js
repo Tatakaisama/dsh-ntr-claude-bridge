@@ -6,7 +6,7 @@
  *   1. Pure CSS alignment of `dsh-ntr` Ask / Elicitation and Permission
  *      Question cards with live `dsh-claude-style` & DSH theme CSS variables
  *      under `body[data-dsh-claude-style]`.
- *   2. Native mode selector and ACP meter, scoped to their own composer.
+ *   2. Native mode selector and an independent ACP meter, scoped to their own composer.
  *   3. Session-bound occupancy sections backed by NTR Store / RPC samples.
  *
  * Loaded by DSH's browser module loader via `window.__ModuleLoader__.load`.
@@ -19,9 +19,6 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
 
     const STYLE_ID = 'dsh-ntr-claude-bridge-style'
-    const PIE_MASK_REST = 'dsh-claude-pie-grey'
-    const PIE_MASK_FILL = 'dsh-claude-pie-color'
-
     const BRIDGE_CSS = `
 /* ==========================================================================
    dsh-ntr-claude-bridge
@@ -366,7 +363,7 @@ body[data-dsh-claude-style] button.ntr-nselect-trigger.is-permission[data-ntr-se
 }
 
 /* Only the menu associated with a real mode trigger, never model/effort menus. */
-body[data-dsh-claude-style] :is([data-ncb-mode-menu], .ntr-acp-meter-panel) {
+body[data-dsh-claude-style] :is([data-ncb-mode-menu], [data-ncb-popup]) {
   background: var(--dsh-claude-card, var(--dsw-specific-menu, var(--dsw-alias-bg-overlay)));
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
@@ -381,67 +378,87 @@ body[data-dsh-claude-style] [data-ncb-mode-menu] .ntr-nselect-check {
   color: var(--dsh-claude-field-ring, var(--dsw-alias-label-primary));
 }
 
-/* Keep Claude's flex slot in the layout. NTR owns its button, SVG, focus and
-   portaled dialog. Never move a React node to a different parent. */
-body[data-dsh-claude-style] [data-ncb-seat] {
-  visibility: hidden !important;
-  pointer-events: none !important;
-  min-inline-size: var(--ncb-width, auto) !important;
-  anchor-name: var(--ncb-anchor);
-}
-body[data-dsh-claude-style] [data-ncb-empty] { display: none !important; }
-body[data-dsh-claude-style] [data-dsh-claude-meter-hidden][data-ncb-wrapper] {
-  display: contents !important;
-}
-body[data-dsh-claude-style] .ntr-acp-meter[data-ncb-native] {
-  display: inline-flex !important;
-}
-body[data-dsh-claude-style] .ntr-acp-meter[data-ncb-native=placed] {
-  position: fixed !important;
-  left: var(--ncb-x);
-  top: var(--ncb-y);
-  transform: translate(-50%, -50%);
-  z-index: 1;
-  width: max-content;
-}
-body[data-dsh-claude-style] .ntr-acp-meter[data-ncb-native=placed][data-ncb-anchored] {
-  position-anchor: var(--ncb-anchor);
-  position-visibility: always;
-  left: anchor(center);
-  top: anchor(center);
-}
-body[data-dsh-claude-style] [data-ncb-native] > button.ntr-acp-meter-trigger {
-  gap: var(--ncb-gap);
-  height: var(--ncb-height, auto);
-  padding: var(--ncb-padding, 0);
-  font-family: var(--ncb-font-family, inherit);
-  font-size: var(--ncb-font-size, inherit);
-  font-weight: var(--ncb-font-weight, inherit);
-  line-height: var(--ncb-line-height, normal);
-  font-variant-numeric: tabular-nums;
-  background-image: var(--ncb-image, none) !important;
-  background-repeat: no-repeat;
-  background-position: var(--ncb-position);
-  background-size: var(--ncb-size);
-  background-origin: content-box;
-}
-body[data-dsh-claude-style] [data-ncb-native] .ntr-acp-meter-trigger > span {
-  color: var(--dsw-alias-label-secondary, inherit) !important;
-}
-body[data-dsh-claude-style] [data-ncb-native] .ntr-acp-meter-trigger > svg {
-  visibility: visible !important;
-}
-body[data-dsh-claude-style] [data-ncb-native][data-ncb-pie] .ntr-acp-meter-trigger > svg {
-  visibility: hidden !important;
-}
-body[data-dsh-claude-style] [data-ncb-native][data-ncb-icon-only] .ntr-acp-meter-trigger > span {
+/* Keep both upstream controls mounted. Only suppress duplicates in this composer. */
+body[data-dsh-claude-style] [data-composer-dock]:has([data-ncb-acp]) .ntr-acp-meter,
+body[data-dsh-claude-style] [data-dsh-claude-meter-ring]:has(> [data-ncb-meter]) > button {
   display: none !important;
 }
-body[data-dsh-claude-style] [data-ncb-native] .ntr-acp-meter-fill {
-  stroke: var(--ncb-tone, var(--dsh-claude-context-messages, currentColor)) !important;
+body[data-dsh-claude-style] [data-composer-dock] [data-dsh-claude-meter-hidden]:has([data-ncb-inline]) {
+  display: contents !important;
 }
-body[data-dsh-claude-style] .ntr-acp-meter-panel .ntr-acp-meter-segment {
-  background: var(--dsh-claude-context-messages, var(--dsw-alias-label-secondary));
+body[data-dsh-claude-style] [data-composer-dock] [data-ncb-inline] {
+  display: inline-flex !important;
+}
+body[data-dsh-claude-style] [data-dsh-claude-meter-pie] [data-ncb-meter]:not([data-ncb-pending]) circle,
+body[data-dsh-claude-style][data-dsh-claude-context-display=pie] [data-ncb-inline] [data-ncb-meter]:not([data-ncb-pending]) circle {
+  r: 4px;
+  stroke-width: 8px;
+}
+body[data-dsh-claude-style] [data-ncb-meter] {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+body[data-dsh-claude-style] [data-ncb-meter] > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0 1px 4px;
+  min-height: 22px;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--dsw-radius-md, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: var(--dsw-font-size-sm, 12px);
+  font-variant-numeric: tabular-nums;
+}
+body[data-dsh-claude-style] [data-ncb-meter] > button:is(:hover,:focus-visible,[aria-expanded=true]) {
+  background: var(--dsh-claude-hover-bg, var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)));
+}
+body[data-dsh-claude-style]:is([data-dsh-claude-context-numbers=off], [data-dsh-claude-page-under-480]) [data-ncb-meter] > button > span {
+  display: none;
+}
+body[data-dsh-claude-style] [data-ncb-meter] svg {
+  flex: none;
+  overflow: visible;
+}
+body[data-dsh-claude-style] [data-ncb-meter] .ncb-fill {
+  stroke: var(--ncb-tone) !important;
+}
+body[data-dsh-claude-style] [data-ncb-popup] {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 10000;
+  margin: 0;
+  padding: 14px;
+  width: min(300px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+body[data-dsh-claude-style] [data-ncb-popup] .dsh-claude-panel-context-head,
+body[data-dsh-claude-style] [data-ncb-popup] .dsh-claude-panel-legend-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+body[data-dsh-claude-style] [data-ncb-popup] :is(dd,dl,p) { margin: 0; }
+body[data-dsh-claude-style] [data-ncb-popup] dt { flex: 1; }
+body[data-dsh-claude-style] [data-ncb-popup] .dsh-claude-panel-bar {
+  height: 6px;
+  overflow: hidden;
+  margin: 10px 0;
+  border-radius: 4px;
+  background: var(--dsw-alias-border-l1, rgba(128,128,128,.18));
+}
+body[data-dsh-claude-style] [data-ncb-popup] .is-used.dsh-claude-panel-segment {
+  display: block;
+  height: 100%;
+  background: var(--ncb-tone);
 }
 body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-reading[data-ncb-summary] {
   display: inline-flex;
@@ -474,53 +491,6 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
       return String(tenths / 10) + COMPACT_UNITS[unit]
     }
 
-    function round2(n) {
-      return Math.round(n * 100) / 100
-    }
-
-    function pieCirclePath(cx, cy, r) {
-      const x = round2(cx)
-      const y1 = round2(cy - r)
-      const y2 = round2(cy + r)
-      return `M ${x} ${y1} A ${r} ${r} 0 1 1 ${x} ${y2} A ${r} ${r} 0 1 1 ${x} ${y1} Z`
-    }
-
-    function pieSectorPath(cx, cy, r, startDeg, endDeg) {
-      const x0 = round2(cx)
-      const y0 = round2(cy)
-      const a0 = (startDeg / 360) * Math.PI * 2
-      const a1 = (endDeg / 360) * Math.PI * 2
-      const x1 = round2(cx + r * Math.sin(a0))
-      const y1 = round2(cy - r * Math.cos(a0))
-      const x2 = round2(cx + r * Math.sin(a1))
-      const y2 = round2(cy - r * Math.cos(a1))
-      const largeArc = endDeg - startDeg > 180 ? 1 : 0
-      return `M ${x0} ${y0} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`
-    }
-
-    function pieMask(id, pathD, gap) {
-      return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect x="0" y="0" width="16" height="16" fill="#ffffff"/><path d="${pathD}" fill="none" stroke="#000000" stroke-width="${round2(gap * 2)}" stroke-linejoin="round"/></mask>`
-    }
-
-    /** Generates the exact pie SVG data URL geometry used by dsh-claude-style. */
-    function buildPieImage(percent, tone, rest) {
-      const wrap = (inner) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${inner}</svg>`)}")`
-      if (percent >= 100) return wrap(`<path d="${pieCirclePath(8, 8, 8)}" fill="${tone}"/>`)
-      if (percent <= 0) return wrap(`<path d="${pieCirclePath(8, 8, 8)}" fill="${rest}"/>`)
-      const angle = (percent / 100) * 360
-      const inset = 1.3 * Math.min(1, Math.abs(percent - 50) / 35)
-      const fillR = percent <= 50 ? 8 : 8 - inset
-      const restR = percent <= 50 ? 8 - inset : 8
-      const fillPath = pieSectorPath(8, 8, fillR, 0, angle)
-      const restPath = pieSectorPath(8, 8, restR, angle, 360)
-      const restGap = (1.2 * (100 - percent)) / 100
-      const fillGap = 1.2 - restGap
-      const masks = pieMask(PIE_MASK_REST, fillPath, restGap) + pieMask(PIE_MASK_FILL, restPath, fillGap)
-      const restLayer = `<path d="${restPath}" fill="${rest}" mask="url(#${PIE_MASK_REST})"/>`
-      const fillLayer = `<path d="${fillPath}" fill="${tone}" mask="url(#${PIE_MASK_FILL})"/>`
-      return wrap(masks + (percent <= 50 ? restLayer + fillLayer : fillLayer + restLayer))
-    }
-
     const DOCK = 'conversation.composer.dock'
     const INPUT = 'conversation.input.dock'
     const SECTION = 'conversation.session.panel.section'
@@ -528,18 +498,44 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
     const CONTEXT = 'claude-style-context'
     const PENDING = Object.freeze({ used: null, size: null })
 
-    // null = not an ACP conversation; PENDING = ACP, no valid reading yet.
-    // A parked session alone isn't proof of ACP mode. Match NTR's own precedence.
-    function occupancy(mode, sessions) {
-      if (mode === false) return null
-      const rows = Array.isArray(sessions) ? sessions : []
-      const live = rows.find(row => row && !row.released)
-      if (!live && mode !== true) return null
-      const row = live ?? rows[0]
+    // A released row alone cannot establish that a conversation still uses ACP.
+    function sessionRow(rows, id) {
+      if (!Array.isArray(rows)) return
+      const belongs = row => row && !row.closed && !row.hidden &&
+        (row.dshSessionId == null || row.dshSessionId === id)
+      return rows.find(row => belongs(row) && !row.released) ?? rows.find(belongs)
+    }
+
+    function readingOf(row) {
       const { used, size } = row?.usage ?? {}
       if (!Number.isFinite(used) || used < 0 || !Number.isFinite(size) || size <= 0) return PENDING
       const percent = Math.min(100, used / size * 100)
       return { used, size, percent, free: Math.max(0, size - used), released: !!row.released }
+    }
+
+    // null = ordinary conversation, PENDING = ACP awaiting its first sample.
+    function occupancy(mode, sessions, id) {
+      const row = sessionRow(sessions, id)
+      if (mode === false || (mode !== true && (!row || row.released))) return null
+      return readingOf(row)
+    }
+
+    // Only consult secondary snapshots for the SAME ACP binding. The global
+    // sessions list can contain several unrelated conversations and helpers.
+    function secondarySession(ui, id, row) {
+      if (!ui || row?.released) return
+      const sessions = Array.isArray(ui.sessions) ? ui.sessions : []
+      const live = s => s && !s.closed && !s.hidden && !s.released
+      if (!row?.sessionId) {
+        const owned = sessions.filter(s => live(s) && s.dshSessionId === id)
+        return owned.length === 1 ? owned[0] : undefined
+      }
+      const transcript = ui.chatTranscripts?.[row.sessionId]
+      const matches = s => live(s) && s.sessionId === row.sessionId &&
+        (s.dshSessionId == null || s.dshSessionId === id)
+      if (transcript?.owner === id && matches(transcript.session) &&
+          readingOf(transcript.session) !== PENDING) return transcript.session
+      return sessions.find(matches)
     }
 
     function service(ctx, name) {
@@ -551,20 +547,19 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
         ?? slots.entriesOfSlot(DOCK).find(e => e.options.id === 'acp-context-meter')
     }
 
-    // One subscription per DSH session, shared by the dock, panel and collapsed summary.
-    // Never call NTR's loadChatSessions: doing so would change its active chat in split view.
+    // One subscription and at most one fallback request per mounted DSH
+    // conversation. Calling NTR.loadChatSessions would switch its active chat.
     function createUsageSource(ctx, entry, id) {
       const listeners = new Set()
       const list = service(ctx, 'sessions')?.list
-      const rpc = service(ctx, 'connection')?.rpc
       let store
-      try { store = entry.inject?.(id)?.acp } catch { /* optional NTR face */ }
+      try { store = entry?.inject?.(id)?.acp } catch { /* optional NTR face */ }
       let value = null, stopped = false, ticket = 0, fallback = false, timer, inFlight = false
-      let lastMode, unsubscribe, unlist
+      let lastMode, storeBinding, sampleBinding, secondary, unsubscribe, unlist
 
       function publish(next) {
         if (stopped || (value?.used === next?.used && value?.size === next?.size &&
-            value?.released === next?.released)) return
+            value?.released === next?.released && value?.stale === next?.stale)) return
         value = next
         for (const notify of listeners) notify()
       }
@@ -575,29 +570,50 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
         inFlight = fallback = false
       }
 
-      async function fetchUsage() {
-        if (stopped || !fallback || inFlight || !rpc?.call) return
+      function accept(next, binding) {
+        if (next === PENDING && value && value !== PENDING &&
+            (!binding || binding === sampleBinding)) {
+          publish({ ...value, stale: true })
+          return
+        }
+        sampleBinding = next && next !== PENDING ? binding : undefined
+        publish(next)
+      }
+
+      async function refresh() {
+        clearTimeout(timer)
+        if (stopped || !fallback || inFlight || documentHidden()) return
+        const rpc = service(ctx, 'connection')?.rpc
         const token = ++ticket
+        const before = secondary
         inFlight = true
         try {
+          if (!rpc?.call) {
+            if (value) accept(PENDING, storeBinding)
+            return
+          }
           const result = await rpc.call('/acp', 'session/chat-list', { dshSessionId: id })
-          if (token !== ticket || stopped) return
-          const data = result?.ok ? result.value : undefined
-          if (data) publish(occupancy(lastMode ?? data.acpMode, data.sessions))
-        } catch { /* retain the last good sample on a transient transport failure */ }
-        finally {
+          if (token !== ticket || stopped || before !== secondary) return
+          const data = result?.ok && result.value
+          if (!data || !Array.isArray(data.sessions)) {
+            if (value) accept(PENDING, storeBinding)
+            return
+          }
+          const row = sessionRow(data.sessions, id)
+          if (storeBinding && row && row.sessionId !== storeBinding) return
+          accept(occupancy(lastMode ?? data.acpMode, data.sessions, id), row?.sessionId ?? storeBinding)
+        } catch {
+          if (token === ticket && before === secondary && value) accept(PENDING, storeBinding)
+        } finally {
           if (token === ticket && !stopped) {
             inFlight = false
-            // Only a visible ACP scope without a matching live Store needs refreshes.
-            if (value !== null) timer = setTimeout(refresh, 5000)
+            if (value !== null && !documentHidden()) timer = setTimeout(refresh, 5000)
           }
         }
       }
 
-      function refresh() {
-        clearTimeout(timer)
-        if (typeof document !== 'undefined' && document.hidden) return
-        void fetchUsage()
+      function documentHidden() {
+        return typeof document !== 'undefined' && document.hidden
       }
 
       function sync() {
@@ -607,19 +623,40 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
         try { row = list?.getSnapshot()?.byId?.[id] } catch { /* older shell */ }
         const preset = row?.agentPreset ?? row?.projectionValues?.agentPreset
         const mode = preset ? preset === 'acp' : ui?.acpMode?.[id]
-        if (mode === false || row?.origin === 'subagent' ||
-            (ui?.chatSessionsFor === id && Array.isArray(ui.chatSessions))) {
-          if (fallback) cancel()
-          lastMode = mode
-          publish(row?.origin === 'subagent' ? null : occupancy(mode, ui?.chatSessions))
+        if (mode === false || row?.origin === 'subagent') {
+          cancel()
+          accept(null)
           return
         }
-        if (fallback && mode === lastMode) return
+        const current = ui?.chatSessionsFor === id ? sessionRow(ui.chatSessions, id) : undefined
+        const active = current && !current.released ? true : mode
+        const binding = current?.sessionId
+        if (active === true) {
+          const sample = readingOf(current)
+          if (sample !== PENDING) {
+            if (fallback) cancel()
+            accept(sample, binding)
+            return
+          }
+        }
+        // Secondary snapshots can lag the stream. Use changes immediately,
+        // but never replay an unchanged snapshot over a newer RPC reading.
+        const next = active === true ? secondarySession(ui, id, current) : undefined
+        if (fallback && active === lastMode && binding === storeBinding) {
+          if (next?.sessionId !== secondary?.sessionId || next?.usage?.used !== secondary?.usage?.used ||
+              next?.usage?.size !== secondary?.usage?.size) {
+            secondary = next
+            accept(readingOf(next), binding ?? next?.sessionId)
+          }
+          return
+        }
         cancel()
-        lastMode = mode
+        lastMode = active
+        storeBinding = binding
+        secondary = next
         fallback = true
-        publish(mode === true ? PENDING : null)
-        refresh()
+        accept(active === true ? readingOf(next) : null, binding ?? next?.sessionId)
+        void refresh()
       }
 
       try { unsubscribe = store?.subscribe(sync) } catch { store = undefined }
@@ -639,19 +676,24 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
       }
     }
 
+    function localize(ctx, zh, en) {
+      return service(ctx, 'locale')?.resolveText?.({ zh, en }) ??
+        (/^zh/i.test(document.documentElement.lang || navigator.language) ? zh : en)
+    }
+
     function panelView(React, ctx, reading, mini) {
       const h = React.createElement
-      const locale = service(ctx, 'locale')
-      const label = (zh, en) => locale?.resolveText?.({ zh, en }) ??
-        (/^zh/i.test(document.documentElement.lang || navigator.language) ? zh : en)
+      const label = (zh, en) => localize(ctx, zh, en)
       if (reading === PENDING) {
         return mini ? null : h('p', { className: 'dsh-claude-panel-note', 'data-ncb-context': '' },
-          label('暂无上下文数据', 'No context data yet'))
+          label('等待 Agent 上报上下文用量', 'Waiting for agent context usage'))
       }
       const { used, size, free, percent, released } = reading
       const pct = `${formatPanelPercent(percent)}%`
       const exact = n => n.toLocaleString('en-US')
-      const title = `${exact(used)} / ${exact(size)} tokens`
+      const note = released ? label('会话已释放 · 上次上报', 'Released · last reported') :
+        reading.stale ? label('上次上报 · 等待更新', 'Last reported · waiting for update') : ''
+      const title = `${exact(used)} / ${exact(size)} tokens${note ? ' · ' + note : ''}`
       const style = { width: `${percent}%` }
       if (mini) return h('span', { className: 'dsh-claude-panel-section-reading', 'data-ncb-summary': '', title },
         h('span', null, pct), h('span', { className: 'dsh-claude-panel-context-mini', 'aria-hidden': true },
@@ -670,7 +712,120 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
         h('dl', { className: 'dsh-claude-panel-legend' },
           row(label('已使用', 'Used'), used, percent, 'used'),
           row(label('剩余空间', 'Free space'), free, 100 - percent, 'free')),
-        released && h('p', { className: 'dsh-claude-panel-note' }, label('会话已释放 · 上次上报', 'Released · last reported')))
+        note && h('p', { className: 'dsh-claude-panel-note' }, note))
+    }
+
+    // Render only our own elements into Claude's footer. The DSH slot remains
+    // the owner and doubles as the fallback if the footer changes or disappears.
+    function createMeter(React, ctx, useReading) {
+      const h = React.createElement
+      let portal
+      try { portal = require('react-dom')?.createPortal } catch { /* inline only */ }
+
+      function Popup({ anchor, reading, tone, id, close }) {
+        const panel = React.useRef(null)
+        React.useLayoutEffect(() => {
+          const el = panel.current
+          function place() {
+            const box = anchor.getBoundingClientRect()
+            const { width, height } = el.getBoundingClientRect()
+            const left = Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))
+            const top = box.top >= height + 16 ? box.top - height - 8 :
+              Math.max(8, Math.min(box.bottom + 8, window.innerHeight - height - 8))
+            el.style.left = left + 'px'
+            el.style.top = top + 'px'
+          }
+          function outside(event) {
+            if (!anchor.contains(event.target) && !el.contains(event.target)) close()
+          }
+          function escape(event) {
+            if (event.key !== 'Escape' || event.isComposing) return
+            event.preventDefault()
+            event.stopPropagation()
+            close()
+            anchor.focus()
+          }
+          const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null
+          resize?.observe(el)
+          place()
+          document.addEventListener('keydown', escape, true)
+          document.addEventListener('pointerdown', outside, true)
+          document.addEventListener('focusin', outside, true)
+          window.addEventListener('resize', place)
+          window.addEventListener('scroll', place, true)
+          return () => {
+            resize?.disconnect()
+            document.removeEventListener('keydown', escape, true)
+            document.removeEventListener('pointerdown', outside, true)
+            document.removeEventListener('focusin', outside, true)
+            window.removeEventListener('resize', place)
+            window.removeEventListener('scroll', place, true)
+          }
+        }, [anchor, close])
+        const content = h('div', { role: 'dialog', ref: panel, id, 'data-ncb-popup': '',
+          'aria-label': localize(ctx, '上下文', 'Context'), style: { '--ncb-tone': tone } },
+          panelView(React, ctx, reading, false))
+        return portal ? portal(content, document.body) : content
+      }
+
+      function Meter({ sessionId, reading }) {
+        const slot = React.useRef(null)
+        const [seat, setSeat] = React.useState(null)
+        const [anchor, setAnchor] = React.useState(null)
+        const close = React.useCallback(() => setAnchor(null), [])
+        const panelId = React.useId()
+        const form = themeForm(ctx)
+        const [, repaint] = React.useReducer(n => n + 1, 0)
+        React.useEffect(() => form?.subscribe?.(repaint), [form])
+        React.useLayoutEffect(() => {
+          const dock = slot.current.closest('[data-composer-dock]')
+          if (!portal || !dock?.parentElement) return
+          let target
+          function locate() {
+            const card = dock.previousElementSibling
+            const ring = card?.matches('[data-composer-card]') ? card.querySelector(RING) : null
+            const next = ring?.querySelector(':scope > button') ? ring : null
+            if (next !== target) {
+              target = next
+              close()
+              setSeat(next)
+            }
+          }
+          locate()
+          const observer = new MutationObserver(locate)
+          observer.observe(dock.parentElement, { childList: true, subtree: true,
+            attributes: true, attributeFilter: ['data-dsh-claude-meter-ring', 'data-composer-card'] })
+          return () => observer.disconnect()
+        }, [close])
+
+        const pending = reading === PENDING
+        const percent = pending ? null : reading.percent
+        const tone = pending ? 'currentColor' : toneFor(percent, form)
+        const text = pending ? '—' : formatPanelPercent(percent) + '%'
+        const label = pending ? localize(ctx, '等待 Agent 上报上下文用量', 'Waiting for agent context usage') :
+          localize(ctx, '上下文已用 ' + text, text + ' of context used') +
+          (reading.stale || reading.released ? localize(ctx, ' · 上次上报', ' · last reported') : '')
+        const circle = { cx: 8, cy: 8, r: 6, fill: 'none', strokeWidth: 2, pathLength: 100 }
+        const meter = h('span', { 'data-ncb-meter': '', 'data-ncb-pending': pending ? '' : undefined,
+          style: { '--ncb-tone': tone } },
+          h('button', { type: 'button', title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
+            'aria-expanded': !!anchor, 'aria-controls': anchor ? panelId : undefined,
+            onClick: event => setAnchor(anchor ? null : event.currentTarget) },
+            h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true },
+              h('circle', { ...circle, stroke: 'currentColor', opacity: pending ? 0.5 : 0.2 }),
+              !pending && h('circle', { ...circle, className: 'ncb-fill', transform: 'rotate(-90 8 8)',
+                strokeDasharray: percent + ' ' + (100 - percent) })),
+            !pending && h('span', null, text)))
+        return h(React.Fragment, null,
+          h('span', { ref: slot, 'data-ncb-acp': sessionId, hidden: !!seat,
+            'data-ncb-inline': seat ? undefined : '' }, seat ? null : meter),
+          seat && portal(meter, seat),
+          anchor && h(Popup, { anchor, reading, tone, id: panelId, close }))
+      }
+      return function ContextMeter({ sessionId }) {
+        const reading = useReading(sessionId)
+        return reading ? h(Meter, { key: sessionId, sessionId, reading }) : null
+      }
     }
 
     // Wrap only the two Claude context cells. A normal session renders the original
@@ -701,10 +856,7 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
           }, [id])
           return React.useSyncExternalStore(subscribe, () => sources.get(id)?.snapshot())
         }
-        function Marker({ sessionId }) {
-          const reading = useReading(sessionId)
-          return !reading ? null : React.createElement('span', { hidden: true, 'data-ncb-acp': sessionId })
-        }
+        const ContextMeter = createMeter(React, ctx, useReading)
         function wrap(original, mini) {
           return function Context(props) {
             const reading = useReading(props.sessionId)
@@ -727,7 +879,7 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
           for (const stop of stops.reverse()) stop?.()
         }
         try {
-          register({ name: DOCK, id: 'ntr-claude-scope', inject: id => ({ sessionId: String(id) }) }, Marker)
+          register({ name: DOCK, id: 'ntr-claude-context', order: 10, inject: id => ({ sessionId: String(id) }) }, ContextMeter)
           for (const [name, original] of [[SECTION, section], [ACTIONS, actions]]) {
             if (!original) continue
             register({ ...original.options, name, priority: (original.options.priority ?? 0) - 1 }, wrap(original, name === ACTIONS))
@@ -782,7 +934,6 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
       return stop
     }
     const RING = '[data-dsh-claude-meter-ring]'
-    const METER = '.ntr-acp-meter'
     const MODE = 'button[data-ntr-selector="mode"][aria-expanded="true"]'
     const MENU = '.ntr-nselect-menu'
     const SKIN = 'data-dsh-claude-style'
@@ -834,198 +985,30 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
       return `color-mix(in oklch, ${a}, ${100 * (percent - lo) / (hi - lo)}% ${b})`
     }
 
-    function prop(el, key, value) {
-      const name = `--ncb-${key}`
-      if (!value) el.style.removeProperty(name)
-      else if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value)
-    }
-
-    const METRICS = ['gap', 'padding', 'height', 'font-family', 'font-size', 'font-weight', 'line-height']
-    function skinMeter(meter, ring, form) {
-      const button = ring?.querySelector('button')
-      const native = meter.querySelector('.ntr-acp-meter-trigger')
-      const fill = native?.querySelector('.ntr-acp-meter-fill')
-      if (!button || !fill) return false
-      const face = getComputedStyle(button)
-      for (const key of METRICS) prop(meter, key, face.getPropertyValue(key))
-      const number = button.querySelector('span')
-      meter.toggleAttribute('data-ncb-icon-only', !!number && getComputedStyle(number).display === 'none')
-      // This value is only for painting the native icon. Panel numbers never
-      // come from rounded DOM text, SVG geometry or localized tooltips.
-      const [filled, total] = (fill.getAttribute('stroke-dasharray') ?? '').split(/[,\s]+/).map(Number)
-      const percent = Math.round(100 * filled / total)
-      const valid = Number.isFinite(percent) && percent >= 0 && percent <= 100
-      const matching = number?.textContent.trim() === `${percent}%`
-      const color = matching && getComputedStyle(ring).getPropertyValue('--dsh-claude-context-graphic').trim()
-      prop(meter, 'tone', valid ? color || toneFor(percent, form) : '')
-      const rest = face.getPropertyValue('--dsh-claude-pie-rest').trim()
-      const pie = valid && !!rest && ring.hasAttribute('data-dsh-claude-meter-pie')
-      meter.toggleAttribute('data-ncb-pie', pie)
-      prop(meter, 'image', pie ? buildPieImage(percent, getComputedStyle(fill).stroke, rest) : '')
-      prop(meter, 'position', pie ? face.backgroundPosition : '')
-      prop(meter, 'size', pie ? face.backgroundSize : '')
-      return true
-    }
-
-    function clearMeter(meter) {
-      for (const attr of ['native', 'anchored', 'icon-only', 'pie']) meter.removeAttribute(`data-ncb-${attr}`)
-      for (const key of ['x', 'y', 'anchor', ...METRICS, 'tone', 'image', 'position', 'size']) {
-        prop(meter, key, '')
-      }
-    }
-
-    function clearSeat(ring) {
-      ring.removeAttribute('data-ncb-seat')
-      ring.removeAttribute('data-ncb-empty')
-      prop(ring, 'anchor', '')
-      prop(ring, 'width', '')
-    }
-
-    function place(meter, ring, anchor) {
-      const center = el => {
-        const r = el.getBoundingClientRect()
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height }
-      }
-      const aligned = (a, b) => a.width > 0 && a.height > 0 && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1
-      meter.setAttribute('data-ncb-native', 'placed')
-      ring.setAttribute('data-ncb-seat', '')
-      prop(ring, 'width', `${meter.getBoundingClientRect().width}px`)
-      const target = center(ring)
-      if (!target.width || !target.height) return false
-      if (window.CSS?.supports('left: anchor(center)')) {
-        prop(ring, 'anchor', anchor)
-        prop(meter, 'anchor', anchor)
-        meter.setAttribute('data-ncb-anchored', '')
-        if (aligned(center(meter), target)) return true
-      }
-      // Older WebViews or a transformed containing block: measure the origin
-      // in the same coordinate space, then verify before hiding the original.
-      meter.removeAttribute('data-ncb-anchored')
-      const x = parseFloat(meter.style.getPropertyValue('--ncb-x')) || 0
-      const y = parseFloat(meter.style.getPropertyValue('--ncb-y')) || 0
-      prop(meter, 'x', x + 'px')
-      prop(meter, 'y', y + 'px')
-      const origin = center(meter)
-      prop(meter, 'x', `${x + target.x - origin.x}px`)
-      prop(meter, 'y', `${y + target.y - origin.y}px`)
-      return aligned(center(meter), target)
-    }
-
-    function installLayout(ctx, doc) {
-      const watched = new Set(), anchors = new WeakMap()
-      let frame = null, nextId = 0, form, offForm, disposed = false, needsTracking = false
-      const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null
-      function schedule() {
-        if (!disposed && frame === null) frame = window.requestAnimationFrame(sync)
-      }
+    function installModeMenu(doc) {
+      let active
       function sync() {
-        frame = null
-        const current = new Set()
-        const active = !disposed && doc.body.hasAttribute(SKIN)
-        const menu = active ? modeMenu(doc) : null
-        for (const old of doc.querySelectorAll('[data-ncb-mode-menu]')) {
-          if (old !== menu) old.removeAttribute('data-ncb-mode-menu')
-        }
-        menu?.setAttribute('data-ncb-mode-menu', '')
-        const nextForm = active && doc.querySelector(METER) ? themeForm(ctx) : null
-        if (form !== nextForm) {
-          offForm?.()
-          form = nextForm
-          offForm = form?.subscribe?.(schedule)
-        }
-        needsTracking = false
-        const pairs = [], empty = new Set(), wrappers = new Set()
-        if (active) {
-          for (const dock of doc.querySelectorAll('[data-composer-dock]')) {
-            const card = dock.previousElementSibling
-            const ring = card?.matches('[data-composer-card]') ? card.querySelector(RING) : null
-            const meter = dock.querySelector(METER)
-            if (!meter) {
-              if (ring && dock.querySelector('[data-ncb-acp]')) empty.add(ring)
-              continue
-            }
-            const wrapper = meter.parentElement?.closest('[data-dsh-claude-meter-hidden]')
-            if (wrapper && dock.contains(wrapper)) wrappers.add(wrapper)
-            pairs.push({ meter, ring })
-            current.add(meter)
-            if (ring) {
-              current.add(ring)
-              current.add(card)
-              current.add(ring.parentElement)
-            }
-          }
-        }
-        for (const el of doc.querySelectorAll('[data-ncb-wrapper]')) {
-          if (!wrappers.has(el)) el.removeAttribute('data-ncb-wrapper')
-        }
-        for (const wrapper of wrappers) wrapper.setAttribute('data-ncb-wrapper', '')
-        for (const ring of doc.querySelectorAll('[data-ncb-seat],[data-ncb-empty]')) {
-          if (!current.has(ring) && !empty.has(ring)) clearSeat(ring)
-        }
-        for (const ring of empty) {
-          if (ring.hasAttribute('data-ncb-seat')) clearSeat(ring)
-          ring.setAttribute('data-ncb-empty', '')
-        }
-        for (const el of watched) {
-          if (!current.has(el)) {
-            resize?.unobserve(el)
-            watched.delete(el)
-            if (el.hasAttribute('data-ncb-native')) clearMeter(el)
-            if (el.hasAttribute('data-ncb-seat')) clearSeat(el)
-          }
-        }
-        for (const { meter, ring } of pairs) {
-          if (!ring?.querySelector('button')) {
-            if (ring) clearSeat(ring)
-            clearMeter(meter)
-            meter.setAttribute('data-ncb-native', 'inline')
-            continue
-          }
-          ring.removeAttribute('data-ncb-empty')
-          if (!anchors.has(ring)) anchors.set(ring, `--ncb-meter-${++nextId}`)
-          if (!skinMeter(meter, ring, form) || !place(meter, ring, anchors.get(ring))) {
-            clearSeat(ring)
-            clearMeter(meter)
-            meter.setAttribute('data-ncb-native', 'inline')
-          } else if (!meter.hasAttribute('data-ncb-anchored')) {
-            needsTracking = true
-          }
-        }
-        for (const el of current) {
-          if (watched.has(el)) continue
-          watched.add(el)
-          resize?.observe(el)
-        }
+        const menu = modeMenu(doc)
+        if (menu === active) return
+        active?.removeAttribute('data-ncb-mode-menu')
+        active = menu
+        active?.setAttribute('data-ncb-mode-menu', '')
       }
-      const interesting = `${METER},${RING},${MENU},[data-ncb-acp],[data-composer-card],[data-composer-dock]`
       const observer = new MutationObserver(records => {
         for (const record of records) {
-          if (record.type === 'attributes') {
-            if (record.target === doc.body || record.target.matches(`${METER},${RING},.ntr-acp-meter-fill,button[data-ntr-selector="mode"]`)
-                || record.attributeName === 'data-dsh-claude-meter-hidden') return schedule()
-          } else if (record.target.closest?.(`${METER},${RING}`)) return schedule()
-          else for (const node of [...record.addedNodes, ...record.removedNodes]) {
-            if (node.nodeType === 1 && (node.matches(interesting) || node.querySelector(interesting))) return schedule()
+          if (record.type === 'attributes' && record.target.matches('button[data-ntr-selector="mode"]')) return sync()
+          for (const node of [...record.addedNodes, ...record.removedNodes]) {
+            if (node.nodeType === 1 && (node.matches(MENU) || node.querySelector(MENU) ||
+                node.matches(MODE) || node.querySelector(MODE) || node.closest(MENU))) return sync()
           }
         }
       })
-      observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: [
-        'stroke-dasharray', 'aria-expanded', 'data-dsh-claude-meter-hidden', 'data-dsh-claude-meter-pie',
-        'data-ds-dark-theme', 'data-dsh-claude-palette', 'data-dsh-claude-context-numbers',
-        'data-dsh-claude-context-display', 'data-dsh-claude-composer-active', 'data-dsh-claude-page-under-480',
-      ] })
-      function onScroll() { if (needsTracking) schedule() }
-      window.addEventListener('resize', schedule)
-      window.addEventListener('scroll', onScroll, true)
-      schedule()
+      observer.observe(doc.body, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ['aria-expanded', 'aria-controls'] })
+      sync()
       return () => {
-        disposed = true
         observer.disconnect()
-        resize?.disconnect()
-        window.removeEventListener('resize', schedule)
-        window.removeEventListener('scroll', onScroll, true)
-        if (frame !== null) window.cancelAnimationFrame(frame)
-        sync()
+        active?.removeAttribute('data-ncb-mode-menu')
       }
     }
 
@@ -1315,17 +1298,17 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
         style.textContent = BRIDGE_CSS
         document.head.appendChild(style)
         const modelBridge = installModelBridge(ctx, document)
-        let stopLayout, stopSlots, registry
+        let stopMenu, stopSlots, registry
         function toggle() {
           modelBridge.sync()
           const active = document.body.hasAttribute(SKIN)
           if (!active) {
             stopSlots?.()
-            stopLayout?.()
-            stopSlots = stopLayout = registry = undefined
+            stopMenu?.()
+            stopSlots = stopMenu = registry = undefined
             return
           }
-          stopLayout ??= installLayout(ctx, document)
+          stopMenu ??= installModeMenu(document)
           const slots = service(ctx, 'slots')
           if (registry === slots) return
           stopSlots?.()
@@ -1336,7 +1319,7 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
               const React = require('react')
               if (React?.useSyncExternalStore) stopSlots = installSlots(ctx, React, slots)
             } catch (error) {
-              console.warn('dsh-ntr-claude-bridge: keeping native layout only', error)
+              console.warn('dsh-ntr-claude-bridge: context slots unavailable', error)
             }
           }
         }
@@ -1349,10 +1332,10 @@ body[data-dsh-claude-style] [data-section-collapsed] .dsh-claude-panel-section-r
           off?.()
           modelBridge.stop()
           stopSlots?.()
-          stopLayout?.()
+          stopMenu?.()
           style.remove()
         }
-      }, 'dsh-ntr-claude-bridge: native ACP surfaces')
+      }, 'dsh-ntr-claude-bridge: ACP controls and context')
     }
 
     exports.name = 'dsh-ntr-claude-bridge'

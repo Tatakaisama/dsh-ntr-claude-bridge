@@ -1,29 +1,26 @@
 # dsh-ntr-claude-bridge
 
-A zero-build DSH web plugin that keeps **NTR’s native controls** in a Claude Style conversation. It does not edit either upstream package, intercept network traffic or change the model’s context window.
+A zero-build DSH web plugin for NTR conversations in Claude Style. It uses the host React runtime and session slots. It leaves model requests, session IDs and the model's context window unchanged.
 
-## 0.4.2
+## 0.5.0
 
-- **DS Bot compatibility (`acp` session guard)** — preserves NTR’s real DSH `sessionId` on `provider === 'acp'` `llm/stream` calls when `ds-bot` is installed, bypassing `ds-bot`’s `cacheAffinitySession` session-ID hashing and `gateSharedProvider` throttling without modifying `ds-bot`. Works across plugin load orders, `ds-bot` updates/reloads, and bridge reloads so NTR task and ask windows keep displaying reliably.
+- **Context meter** — the bridge renders its own SVG ring, percentage and click-open details. It uses Claude Style's footer when available and the standard composer dock otherwise. Pie display, number visibility and theme colours follow Claude Style. Escape and outside clicks close the details.
+- **Session panel** — the meter, popup, context section and collapsed summary share one reading per DSH session. Hover over the figures for the exact token counts. Other panel sections and ordinary conversations keep their original components.
+- **Host changes** — the host entry now only registers the web bundle. The stream listener hooks from 0.4.2 have been removed. If another plugin rewrites session IDs, resolve that conflict separately. This bridge never joins unrelated sessions or migrates stored history.
 
-## 0.4.1
+### How context readings work
 
-- **Model / Mascot sync** — bridges live NTR ACP model selection into DSH’s `modelDirectories` snapshot and re-emits store updates on model changes or prompt submissions so Claude Style’s model-bound mascot switches immediately in new and existing windows. All existing 0.4.0 bridge behaviors are unchanged.
+The bridge prefers the live NTR Store row. A missing row, empty list or invalid sample triggers a read of the NTR `/acp` → `session/chat-list` RPC, even if the Store already points to this conversation. A matching session snapshot can provide an interim reading. While the conversation is visible and still waiting for a valid Store sample, the fallback polls every five seconds. A fresh Store sample, mode change or unsubscribe invalidates outstanding reads.
 
-## 0.4.0
+An empty ring indicates that the agent has yet to report valid usage. An explicit zero with positive capacity displays 0%. If a reading temporarily disappears, the last reported value is labelled and kept in memory only for the current binding. Changing ACP sessions or leaving ACP mode clears it. Released sessions are labelled separately. The bridge does not estimate token counts or guess a window size.
 
-- **Ask and permissions** — NTR still renders the questions, options, inputs, timers and action buttons. Scoped CSS uses Claude Style and DSH theme variables. No answers, keyboard handlers or submission logic are reimplemented.
-- **Agent mode** — restores the actual NTR mode button and suppresses duplicate DSH access controls in that seat only. Only the portaled menu linked to the open mode button is themed. With no reliable match, the menu keeps NTR’s styling.
-- **Composer** — NTR’s own context button and click-open popup replace the projected reading visually. The button stays in its original React tree. The bridge reserves the Claude footer position, uses CSS anchor positioning or measured coordinates, and leaves the native button in the dock if there is no usable seat. Ring/pie, number visibility and theme tokens follow Claude Style. When the two readings disagree, the icon uses NTR’s percentage and theme-based ramp approximations or configured custom stops rather than copying the wrong projected colour.
-- **Session panel** — the context section and collapsed summary display the agent’s reported `used / size` and remaining space. Hover over the figures for full token counts. No DSH category estimates or compaction thresholds are mixed into the ACP reading. Session totals, costs and other sections are left alone. Non-ACP sessions render the original Claude Style components.
+### Other features
 
-### Data and compatibility
+- **Ask and permissions** — NTR renders the prompts, inputs, timers and action buttons. Scoped styles use Claude Style and DSH theme variables.
+- **Agent mode** — the bridge shows the NTR mode button and styles its associated menu while suppressing duplicate access controls.
+- **Model and mascot** — the selected ACP model is reflected in the DSH model directory snapshot for Claude Style's model-bound mascot.
 
-The bridge shares a read-only subscription to the NTR Store per DSH session. It checks the session identity before using a row, prefers live sessions, and labels the last reported reading of a released session. When no matching Store is available it can read NTR’s `/acp` → `session/chat-list` RPC. Only the fallback refreshes periodically (5 seconds while visible and in ACP mode). Late responses are discarded on switch, unsubscribe or a newer Store reading. The panel never reconstructs counts from rounded tooltips.
-
-No valid sample means **no context data yet**, not 0% or a presumed 1M window. `0 / positive capacity` is a valid empty context. The native footer rounds to whole percentages; the panel can show tenths. Both reflect the agent’s last report, not a fresh tokenizer pass.
-
-Targets the NTR 0.7.1 and Claude Style 0.23.2 component contracts. The integration uses DSH session slots and the host React runtime. Themes can change colours and metrics without a bridge rebuild. Upstream changes to slot IDs, DOM structure or injected services may require an adapter update. Unsupported features fall back to upstream UI. Disabling Claude Style or unloading the bridge removes its layout overrides and slot registrations.
+The implementation follows NTR 0.8.8 and Claude Style 0.23.5. Changes to session slot IDs, injected services or the composer layout may require updates.
 
 ## Installation
 
@@ -43,4 +40,4 @@ npm ci                 # development dependencies only
 npm run test:browser   # local Chrome, or set CHROME_PATH to a Chromium executable
 ```
 
-The browser test mounts React with DSH SlotCore and simulated upstream surfaces. It exercises two sessions, popup interaction, CSS anchors and measured positioning, mode menu isolation, missing data, panel reload, theme switching and teardown. This is not an end-to-end live Agent test.
+The browser test mounts React with DSH SlotCore and simulated NTR and Claude Style components. It covers concurrent sessions, missing and delayed usage, RPC recovery, popup interaction, footer removal, theme switching, model sync and teardown. Live agent integration requires separate desktop testing.

@@ -35,7 +35,7 @@ try {
   </body></html>`)
   await page.evaluate(() => {
     window.modules = {}
-    window.__ModuleLoader__ = { load({ id, factory }) { modules[id] = factory(key => ({ react: React })[key]) } }
+    window.__ModuleLoader__ = { load({ id, factory }) { modules[id] = factory(key => ({ react: React, 'react-dom': ReactDOM })[key]) } }
   })
   for (const key of ['react', 'react-dom']) {
     await page.addScriptTag({ path: join(dirname(require.resolve(key)), `umd/${key}.development.js`) })
@@ -112,7 +112,12 @@ try {
     let removeMeter = registerMeter()
     window.unloadNtr = () => { removeInput(); removeMeter() }
     window.loadNtr = () => { removeInput = registerInput(); removeMeter = registerMeter() }
-    const ctx = { slots: core, modelDirectories, effect(fn) { window.dispose = fn() } }
+    window.removeNative = () => removeMeter()
+    window.rpcRequests = []
+    const connection = { rpc: { call: (channel, endpoint, args) => new Promise(resolve => {
+      rpcRequests.push({ args, resolve })
+    }) } }
+    const ctx = { slots: core, modelDirectories, connection, effect(fn) { window.dispose = fn() } }
     modules['dsh-ntr-claude-bridge'].apply(ctx)
     const root = ReactDOM.createRoot(document.querySelector('main'))
     const cells = (name, sessionId) => core.entriesOfSlot(name).map(e => h(e.component,
@@ -128,14 +133,8 @@ try {
   })
   const wait = fn => page.waitForFunction(fn)
   const q = selector => page.locator(selector)
-  const aligned = () => {
-    const meter = document.querySelector('#a [data-ncb-native=placed]')
-    const seat = document.querySelector('#a [data-ncb-seat]')
-    if (!meter || !seat) return false
-    const a = meter.getBoundingClientRect(), b = seat.getBoundingClientRect()
-    return Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < 1 && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 1
-  }
-  await wait(aligned)
+  const seated = () => document.querySelector('#a [data-dsh-claude-meter-ring] > [data-ncb-meter]')
+  await wait(seated)
   await wait(() => document.querySelector('#a [data-ncb-context]'))
   assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('a').store.getSnapshot().current.model), 'agy@claude-opus-5-5')
   assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('b').store.getSnapshot().current.model), 'Deepseek v4.1 Flash')
@@ -152,68 +151,93 @@ try {
   assert.equal(await q('#a .is-free dd').first().getAttribute('title'), '95,200 tokens')
   assert.equal(await q('#a [data-ncb-summary]').textContent(), '52.4%')
   assert.equal(await q('#b em').count(), 2)
-  assert.equal(await q('#b [data-ncb-seat]').count(), 0)
+  assert.equal(await q('#b [data-ncb-meter]').count(), 0)
   assert.equal(await q('#mode[data-ncb-mode-menu]').count(), 1)
   assert.equal(await q('#model[data-ncb-mode-menu]').count(), 0)
   assert.equal(await q('.dsh-claude-perm-container').isVisible(), false)
   await wait(() => getComputedStyle(document.querySelector('.ntr-elicit-card')).backgroundColor === 'rgb(245, 245, 220)')
-  await q('.ntr-acp-meter-trigger').click()
-  await q('.ntr-acp-meter-panel').waitFor({ state: 'visible' })
-  await q('.ntr-acp-meter-trigger').click()
-  await q('.ntr-acp-meter-panel').waitFor({ state: 'detached' })
+  const trigger = q('#a [data-ncb-meter] > button')
+  const popup = q('[data-ncb-popup]')
+  assert.equal(await trigger.textContent(), '52.4%')
+  assert.equal(await q('#a .ntr-acp-meter').isVisible(), false)
+  assert.equal(await q('#a [data-dsh-claude-meter-ring] > button').isVisible(), false)
+  assert.equal(await q('#b [data-dsh-claude-meter-ring] > button').isVisible(), true)
+  await trigger.click()
+  await popup.waitFor({ state: 'visible' })
+  assert.equal(await popup.locator('.dsh-claude-panel-figures').getAttribute('title'), '104,800 / 200,000 tokens')
+  await page.keyboard.press('Escape')
+  await popup.waitFor({ state: 'detached' })
   await page.evaluate(() => {
-    // Exercise the measured fallback in a transformed containing block, and
-    // the wrapper that Claude discovers around an NTR slot on recent DSH hosts.
-    window.CSS.supports = () => false
-    document.querySelector('#a [data-composer-dock]').style.transform = 'translateY(3px)'
-    document.querySelector('#a [data-slot]').setAttribute('data-dsh-claude-meter-hidden', '')
-  })
-  await wait(() => document.querySelector('#a [data-ncb-wrapper]') && !document.querySelector('[data-ncb-anchored]'))
-  await wait(aligned)
-  await q('.ntr-acp-meter-trigger').click()
-  await q('.ntr-acp-meter-panel').waitFor({ state: 'visible' })
-  await q('.ntr-acp-meter-trigger').click()
-  await page.evaluate(() => {
-    document.querySelector('#a [data-ncb-seat]').setAttribute('data-dsh-claude-meter-pie', '')
-    document.querySelector('#a .ntr-acp-meter').setAttribute('data-dsh-claude-meter-hidden', '')
+    removeNative()
+    document.querySelector('#a [data-dsh-claude-meter-ring]').setAttribute('data-dsh-claude-meter-pie', '')
     document.body.setAttribute('data-dsh-claude-context-numbers', 'off')
     update(true, { used: 2000, size: 1048576 })
   })
-  await wait(() => document.querySelector('[data-ncb-pie][data-ncb-icon-only]'))
-  assert.equal(await q('.ntr-acp-meter-trigger span').isVisible(), false)
-  assert.match(await q('.ntr-acp-meter-trigger').evaluate(el => getComputedStyle(el).backgroundImage), /data:image\/svg/)
-  await page.setViewportSize({ width: 720, height: 600 })
-  await wait(aligned)
-  await page.evaluate(() => { reloadSection(); update(true) })
-  await wait(() => document.querySelector('#a [data-ncb-empty]') && document.querySelector('#a [data-ncb-context]')?.textContent.includes('暂无'))
-  await page.evaluate(() => update(false))
-  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-empty]'))
-  await page.evaluate(() => update(true, { used: 960, size: 1000 }))
-  await wait(aligned)
+  await wait(() => document.querySelector('#a [data-ncb-summary]')?.textContent === '0.2%')
+  assert.equal(await trigger.locator('span').isVisible(), false)
+  assert.equal(await trigger.locator('circle').first().evaluate(el => getComputedStyle(el).strokeWidth), '8px')
+  await page.setViewportSize({ width: 390, height: 600 })
+  await trigger.click()
+  await popup.waitFor({ state: 'visible' })
+  const bounds = await popup.boundingBox()
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390)
+  await page.mouse.click(1, 1)
+  await popup.waitFor({ state: 'detached' })
+
+  // Empty matching Store, no NTR button. A single RPC must repair all views.
   await page.evaluate(() => {
-    const ring = document.querySelector('#a [data-ncb-seat]')
-    window.seat = ring
-    ring.remove()
+    document.body.removeAttribute('data-dsh-claude-context-numbers')
+    update(false)
   })
-  await wait(() => document.querySelector('[data-ncb-native=inline]'))
-  assert.equal(await q('.ntr-acp-meter-trigger').isVisible(), true)
+  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-meter]'))
+  await page.evaluate(() => update(true))
+  await wait(() => document.querySelector('#a [data-ncb-pending]') &&
+    document.querySelector('#a [data-ncb-context]')?.textContent.includes('等待'))
+  assert.equal(await trigger.textContent(), '')
+  assert.equal(await page.evaluate(() => rpcRequests.length), 1)
+  await trigger.click()
+  await page.evaluate(() => rpcRequests[0].resolve({ ok: true, value: {
+    sessions: [{ sessionId: 'only-a', usage: { used: 96, size: 100 } }],
+  } }))
+  await wait(() => document.querySelector('#a [data-ncb-summary]')?.textContent === '96%')
+  assert.equal(await trigger.textContent(), '96%')
+  assert.match(await popup.textContent(), /96%/)
+  assert.equal(await q('#b em').count(), 2)
+  await page.evaluate(() => update(true, { used: 0, size: 1000 }))
+  await wait(() => document.querySelector('#a [data-ncb-summary]')?.textContent === '0%')
+  assert.equal(await trigger.textContent(), '0%')
+  await page.evaluate(() => update(true))
+  await wait(() => document.querySelector('#a [data-ncb-context]')?.textContent.includes('上次上报'))
+  await page.evaluate(() => { update(true, { used: 960, size: 1000 }); reloadSection() })
+  await wait(seated)
+  await popup.waitFor({ state: 'detached' })
+  await page.evaluate(() => {
+    window.seat = document.querySelector('#a [data-dsh-claude-meter-ring]')
+    window.seat.remove()
+  })
+  await wait(() => document.querySelector('#a [data-ncb-inline] [data-ncb-meter]'))
+  assert.equal(await trigger.isVisible(), true)
+  assert.equal(await trigger.textContent(), '96%')
   await page.evaluate(() => document.querySelector('#a [data-composer-card]').appendChild(window.seat))
-  await wait(aligned)
+  await wait(seated)
   await page.evaluate(() => document.body.removeAttribute('data-dsh-claude-style'))
-  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-native]'))
+  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-meter]'))
   await page.evaluate(() => document.body.setAttribute('data-dsh-claude-style', ''))
-  await wait(aligned)
+  await wait(seated)
   await page.evaluate(() => unloadNtr())
-  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-seat]'))
+  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-meter]'))
   await page.evaluate(() => loadNtr())
-  await wait(aligned)
+  await wait(seated)
+  await trigger.click()
+  await popup.waitFor({ state: 'visible' })
   await page.evaluate(() => dispose())
-  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-seat]'))
+  await wait(() => document.querySelectorAll('#a em').length === 2 && !document.querySelector('[data-ncb-meter]'))
   assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor === window.origDirFor), true)
   assert.equal(await page.evaluate(() => window.modelDirectories.directoryFor('a').store.getSnapshot().current.model), 'Deepseek v4.1 Flash')
-  assert.equal(await q('[data-ncb-mode-menu], [data-ncb-acp], [data-ncb-native], #dsh-ntr-claude-bridge-style').count(), 0)
+  assert.equal(await q('[data-ncb-mode-menu], [data-ncb-acp], [data-ncb-popup], #dsh-ntr-claude-bridge-style').count(), 0)
+  assert.equal(await q('#a .ntr-acp-meter').isVisible(), true)
   assert.deepEqual(errors, [])
-  console.log('OK: Chromium, React, DSH SlotCore, native controls, layout, split sessions, reload and disposal')
+  console.log('OK: Chromium, React, DSH SlotCore, independent meter, RPC, popup, layout, split sessions, reload and disposal')
 } finally {
   await browser.close()
 }
